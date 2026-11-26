@@ -1,6 +1,6 @@
 /* =====================================================================
    PROPUESTA · PROTOTIPO MODULAR (se carga después de private.js y secciones.js)
-   1) Pantalla de carga: se va cuando la página terminó de cargar (mínimo 1,8 s para leer el mensaje)
+   1) Pantalla de carga: se va cuando la página terminó de cargar (mínimo 3,8 s para que se alcance a leer el mensaje)
    2) Etapa 2: botones Modelado 3D / Recorrido 360° (el 360 se carga al elegirlo; data-src de #pp-tour)
    3) Estadísticas (analytics.js / Umami): tiempo en cada sección y uso del configurador
       Eventos: propuesta-tiempo {seccion, segundos} · propuesta-config-<n>-modulos · propuesta-360
@@ -12,7 +12,7 @@
     var loader = document.getElementById('pp-loader');
     var hide = function () {
         if (!loader || loader.classList.contains('is-done')) return;
-        var wait = Math.max(0, 1800 - (Date.now() - t0));
+        var wait = Math.max(0, 3800 - (Date.now() - t0));   // tiempo mínimo para leer el mensaje, aunque la página cargue al instante
         loader.classList.add('is-loaded');   // el logo termina de llenarse
         setTimeout(function () { loader.classList.add('is-done'); }, Math.max(wait, 600));
     };
@@ -95,6 +95,8 @@
         var ft; var refit = function () { clearTimeout(ft); ft = setTimeout(fitAll, 120); };
         fitAll(); window.addEventListener('resize', refit); window.addEventListener('load', refit);
         document.addEventListener('mjvlangchange', refit);
+        setTimeout(fitAll, 900); setTimeout(fitAll, 2500);   // celulares: el alto real de la pantalla se conoce un poco después
+        window.addEventListener('orientationchange', refit);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 
         /* Etapa 1: secuencia de diagramas conceptuales. Cambia sola cada 2,2 s mientras la sección está en pantalla */
