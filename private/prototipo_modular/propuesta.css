@@ -319,14 +319,29 @@ html:lang(zh) .pp-badge { letter-spacing: 0.04em; }
     .pp-e3cols .pp-list li { padding: 2px 0 !important; font-size: 0.72rem !important; line-height: 1.3 !important; border: 0 !important; }
 }
 
-/* Celular: la animación de la sección 1 arriba y el texto debajo */
-@media (orientation: portrait), (max-width: 900px) {
-    .swiper-slide main.pg-intro { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px; align-items: stretch; }
-    .pg-intro .pg-intro-img { display: flex !important; order: -1; height: auto; }
-    .pg-intro .pg-intro-img .pp-svg { width: 100%; height: auto; max-height: 30vh; }
-    .pg-intro .pg-intro-text { min-height: 0; }
-}
+/* Celular: texto primero y animación abajo como zócalo */
 @media (orientation: portrait) and (max-width: 700px) {
+    .swiper-slide main.pg-intro {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: stretch;
+    }
+    .pg-intro .pg-intro-text { order: 1; min-height: 0; }
+    .pg-intro .pg-intro-img {
+        display: flex !important;
+        order: 2;
+        height: auto;
+        min-height: 0;
+        margin: 0;
+        align-items: flex-end;
+    }
+    .pg-intro .pg-intro-img .pp-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 22vh;
+    }
     .pg-intro .pg-intro-text p { font-size: 0.84rem; line-height: 1.5; margin-bottom: 0.7em; }
     .pg-intro .pp-place { font-size: 1.6rem !important; margin-bottom: 0 !important; }
     .pg-intro .pp-strong { font-size: 1rem !important; }
