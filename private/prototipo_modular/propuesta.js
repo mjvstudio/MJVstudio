@@ -69,9 +69,21 @@
 
         /* Una sola pantalla: si el contenido de una sección no entra, se achica (nunca hay scroll vertical) */
         var fitAll = function () {
+            var wide = window.matchMedia('(orientation: landscape) and (min-width: 901px)').matches;
             document.querySelectorAll('main.pp').forEach(function (m) {
                 var inn = m.querySelector('.pp-in'); if (!inn) return;
                 inn.style.transform = ''; inn.style.width = '';
+                var stage = m.querySelector('.pp-stage');
+                if (stage) Array.prototype.forEach.call(stage.children, function (c) { c.style.zoom = ''; });
+                if (stage && wide) {
+                    // etapas: el número no se achica nunca; si una columna no entra, se achica solo esa columna
+                    var SH = stage.clientHeight;
+                    Array.prototype.forEach.call(stage.children, function (c) {
+                        if (c.classList.contains('pp-num')) return;
+                        if (c.scrollHeight > SH) c.style.zoom = Math.max(0.55, SH / c.scrollHeight).toFixed(3);
+                    });
+                    return;
+                }
                 var H = m.clientHeight - parseFloat(getComputedStyle(m).paddingTop) - parseFloat(getComputedStyle(m).paddingBottom);
                 if (!H || inn.scrollHeight <= H) return;
                 var k = Math.max(0.55, H / inn.scrollHeight);
@@ -84,6 +96,21 @@
         fitAll(); window.addEventListener('resize', refit); window.addEventListener('load', refit);
         document.addEventListener('mjvlangchange', refit);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+
+        /* Etapa 1: secuencia de diagramas conceptuales. Cambia sola cada 2,2 s mientras la sección está en pantalla */
+        document.querySelectorAll('.bd-seq').forEach(function (seqEl) {
+            var frames = seqEl.querySelectorAll('.bd-frame'), titles = seqEl.querySelectorAll('.bd-title'), dots = seqEl.querySelectorAll('.bd-dot');
+            var n = frames.length, cur = 0;
+            var show = function (i) {
+                cur = (i + n) % n;
+                [frames, titles, dots].forEach(function (list) { Array.prototype.forEach.call(list, function (el) { el.classList.toggle('is-on', +el.dataset.i === cur); }); });
+            };
+            setInterval(function () {
+                if (document.hidden) return;
+                var r = seqEl.getBoundingClientRect();
+                if (r.width && r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight) show(cur + 1);
+            }, 2200);
+        });
 
         /* Configurador: qué opciones prueba el cliente */
         document.addEventListener('ppconfig', function (e) {

@@ -17,7 +17,7 @@ function init() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     const scene = new THREE.Scene();
     const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
-    const skyCol = () => (dark() ? 0x3c3c3c : 0xf3f3f2);
+    const skyCol = () => (dark() ? 0x3c4650 : 0xeaf4fb);
     const setSky = () => { renderer.setClearColor(skyCol()); scene.fog = new THREE.Fog(skyCol(), 34, 80); };
     setSky();
     new MutationObserver(() => { setSky(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -26,15 +26,16 @@ function init() {
     const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(8, 14, 10); scene.add(sun);
 
     const M = {
-        body: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.9 }),
-        roof: new THREE.MeshStandardMaterial({ color: 0x3a3b3b, roughness: 0.85 }),
-        glass: new THREE.MeshStandardMaterial({ color: 0xa9b6bf, roughness: 0.2, transparent: true, opacity: 0.7 }),
-        wood: new THREE.MeshStandardMaterial({ color: 0xb08a62, roughness: 0.8 }),
-        pile: new THREE.MeshStandardMaterial({ color: 0x9a9a96, roughness: 0.9 }),
-        ground: new THREE.MeshStandardMaterial({ color: 0xd9dccf, roughness: 1, flatShading: true }),
-        trunk: new THREE.MeshStandardMaterial({ color: 0x6d5a48, roughness: 1 }),
-        leaf1: new THREE.MeshStandardMaterial({ color: 0x8e9f83, roughness: 1, flatShading: true }),
-        leaf2: new THREE.MeshStandardMaterial({ color: 0x7a8c72, roughness: 1, flatShading: true }),
+        body: new THREE.MeshStandardMaterial({ color: 0xfff6ea, roughness: 0.85 }),
+        roof: new THREE.MeshStandardMaterial({ color: 0xf29b7a, roughness: 0.8 }),
+        glass: new THREE.MeshStandardMaterial({ color: 0x9fd6f2, roughness: 0.15, transparent: true, opacity: 0.85 }),
+        wood: new THREE.MeshStandardMaterial({ color: 0xf5c15a, roughness: 0.7 }),
+        pile: new THREE.MeshStandardMaterial({ color: 0xc3c0d6, roughness: 0.9 }),
+        ground: new THREE.MeshStandardMaterial({ color: 0xcfeac0, roughness: 1, flatShading: true }),
+        trunk: new THREE.MeshStandardMaterial({ color: 0xb48c6c, roughness: 1 }),
+        leaf1: new THREE.MeshStandardMaterial({ color: 0x9fd89a, roughness: 1, flatShading: true }),
+        leaf2: new THREE.MeshStandardMaterial({ color: 0x7cc7a0, roughness: 1, flatShading: true }),
+        leaf3: new THREE.MeshStandardMaterial({ color: 0xc6e59a, roughness: 1, flatShading: true }),
         line: new THREE.LineBasicMaterial({ color: 0x3a3b3b })
     };
     const world = new THREE.Group(); scene.add(world);
@@ -46,7 +47,7 @@ function init() {
     function tree(x, z, k, round) {
         const g = new THREE.Group(), y = gY(x, z);
         const t = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * k, 0.18 * k, 1.6 * k, 6), M.trunk); t.position.set(x, y + 0.8 * k, z); g.add(t);
-        const c = round ? new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 * k, 0), M.leaf1) : new THREE.Mesh(new THREE.ConeGeometry(1.3 * k, 3.4 * k, 7), M.leaf2);
+        const c = round ? new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 * k, 1), (x + z) % 2 > 0 ? M.leaf1 : M.leaf3) : new THREE.Mesh(new THREE.ConeGeometry(1.3 * k, 3.4 * k, 8), M.leaf2);
         c.position.set(x, y + (round ? 2.6 : 3.1) * k, z); g.add(c); return g;
     }
 
@@ -54,7 +55,7 @@ function init() {
     function module(z, floor) {
         const g = new THREE.Group(), L = 12, W = 2.5, H = 2.9;
         const b = box(L, H - 0.25, W, M.body, 0, floor + (H - 0.25) / 2, z); g.add(b);
-        const e = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), M.line); e.position.copy(b.position); g.add(e);
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), M.line); e.material.opacity = 0.35; e.material.transparent = true; e.position.copy(b.position); g.add(e);
         g.add(box(L + 0.3, 0.25, W + 0.3, M.roof, 0, floor + H - 0.12, z));
         g.add(box(3.2, 1.9, 0.06, M.glass, -2.6, floor + 1.25, z + W / 2 + 0.02));
         g.add(box(1.6, 1.3, 0.06, M.glass, 2.4, floor + 1.5, z + W / 2 + 0.02));
@@ -62,6 +63,35 @@ function init() {
         g.add(box(0.06, 1.3, 1.4, M.glass, L / 2 + 0.02, floor + 1.5, z));
         return g;
     }
+    /* personitas que caminan alrededor de la casa */
+    const PCOL = [0xf28c8c, 0x7fb3e6, 0xb79ce0, 0xf2b45a];
+    function person(col) {
+        const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: 0xf1d3bd, roughness: 0.9 });
+        const body = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.2, 0.55, 4, 8) : new THREE.CylinderGeometry(0.2, 0.2, 0.9, 8), m); body.position.y = 1.15; g.add(body);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skin); head.position.y = 1.75; g.add(head);
+        const legs = [-0.09, 0.09].map((x) => { const p = new THREE.Group(); p.position.set(x, 0.75, 0); const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.75, 6), skin); l.position.y = -0.37; p.add(l); g.add(p); return p; });
+        g.userData = { legs };
+        return g;
+    }
+    const walkers = [
+        { g: person(PCOL[0]), f: (t) => ({ x: 9.6 * Math.cos(t * 0.16), z: 6.4 * Math.sin(t * 0.16) }) },
+        { g: person(PCOL[1]), f: (t) => ({ x: 9.6 * Math.cos(-t * 0.13 + 2), z: 6.4 * Math.sin(-t * 0.13 + 2) }) },
+        { g: person(PCOL[2]), f: (t) => ({ x: -12 + ((t * 0.9) % 24), z: 8.5 + Math.sin(t * 0.4) * 0.6 }) },
+        { g: person(PCOL[3]), f: (t) => ({ x: 12 - ((t * 0.7 + 9) % 24), z: -8 + Math.sin(t * 0.3) * 0.8 }) }
+    ];
+    let clock = 0;
+    function moveWalkers(dt) {
+        clock += dt;
+        walkers.forEach((w) => {
+            const a = w.f(clock), b = w.f(clock + 0.05);
+            w.g.position.set(a.x, gY(a.x, a.z), a.z);
+            w.g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+            const ph = clock * 7;
+            w.g.userData.legs[0].rotation.x = Math.sin(ph) * 0.5; w.g.userData.legs[1].rotation.x = -Math.sin(ph) * 0.5;
+            w.g.position.y += Math.abs(Math.sin(ph)) * 0.05;
+        });
+    }
+
     function build() {
         world.clear();
         // terreno en pendiente, con una leve ondulación
@@ -85,6 +115,8 @@ function init() {
         // deck de acceso sobre el lado alto
         const front = zs[zs.length - 1] + 1.25;
         world.add(box(2.2, 0.12, 1.4, M.wood, 4.6, floor - 0.06, front + 0.7));
+        walkers.forEach((w) => world.add(w.g));
+        moveWalkers(0);
         S.dist = S.mods === 3 ? 29 : 26;
         draw();
     }
@@ -136,7 +168,9 @@ function init() {
     // Solo anima cuando la sección está en pantalla
     let visible = false;
     new IntersectionObserver((en) => { visible = en[0].isIntersecting; }, { threshold: 0.2 }).observe(wrap);
-    const loop = () => { if (visible && S.auto) { S.yaw += 0.003; draw(); } requestAnimationFrame(loop); };
+    let last = performance.now();
+    const loop = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (visible && !wrap.hidden) { if (S.auto) S.yaw += 0.003; moveWalkers(dt); draw(); } requestAnimationFrame(loop); };
     build(); fit();
     if (!reduce) requestAnimationFrame(loop);
+    else { moveWalkers(3); draw(); }
 }

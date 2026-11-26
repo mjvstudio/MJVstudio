@@ -2,8 +2,10 @@
    PROPUESTA · PROTOTIPO MODULAR — estilos propios de esta página
    Se suma a private.css y secciones.css (mismas letras, grises y chips del sitio).
    ===================================================================== */
-:root { --pp-ink: #3a3b3b; --pp-muted: #8a8a8a; --pp-line: #e2e2e0; --pp-bg: #fff; --pp-ground: #ececea; --pp-face0: #fbfbfa; --pp-face1: #f6f6f5; --pp-face2: #e4e4e2; }
-[data-theme="dark"] { --pp-ink: var(--mjv-dark-text, #e6e6e6); --pp-muted: #a9a9a9; --pp-line: #4a4a4a; --pp-bg: #2b2b2b; --pp-ground: #3a3a3a; --pp-face0: #353535; --pp-face1: #3c3c3c; --pp-face2: #4a4a4a; }
+:root { --pc-wall: #f6f0e6; --pc-wall2: #e7dccb; --pc-roof-l: #ebe6dc; --pc-glass: #b5d3e6; --pc-wood: #c48b5a; --pc-tree1: #a9c79a; --pc-tree2: #86ad8f; --pc-tree3: #c3d9a6; --pc-trunk: #7d6650; --pc-grass: #e6eedb; --pc-concrete: #d8d3cb; --pc-crane: #efc35a; --pc-crane-d: #c9952a; --pc-truck: #df7b55; --pc-load: #d9604f; --pc-dim: #3c7fc0; --pc-p1: #d9604f; --pc-p2: #3c7fc0;
+  --pp-ink: #3a3b3b; --pp-muted: #8a8a8a; --pp-line: #e2e2e0; --pp-bg: #fff; --pp-ground: #ececea; --pp-face0: #fbfbfa; --pp-face1: #f6f6f5; --pp-face2: #e4e4e2; }
+[data-theme="dark"] { --pc-wall: #4a4741; --pc-wall2: #3e3b36; --pc-roof-l: #45423d; --pc-glass: #4f6c80; --pc-wood: #9c6f49; --pc-tree1: #6f8c62; --pc-tree2: #5c7d66; --pc-tree3: #869e6a; --pc-trunk: #a08a72; --pc-grass: #34392e; --pc-concrete: #5a5752; --pc-crane: #b8932f; --pc-crane-d: #e0b24a; --pc-truck: #b5603f; --pc-load: #e98172; --pc-dim: #78aee0; --pc-p1: #e98172; --pc-p2: #78aee0;
+  --pp-ink: var(--mjv-dark-text, #e6e6e6); --pp-muted: #a9a9a9; --pp-line: #4a4a4a; --pp-bg: #2b2b2b; --pp-ground: #3a3a3a; --pp-face0: #353535; --pp-face1: #3c3c3c; --pp-face2: #4a4a4a; }
 /* Chino: la letra del sitio no trae esos caracteres */
 html:lang(zh) p, html:lang(zh) span, html:lang(zh) h2, html:lang(zh) h3, html:lang(zh) strong, html:lang(zh) button, html:lang(zh) text, html:lang(zh) td { font-family: 'texto', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; }
 html:lang(zh) h2, html:lang(zh) h1 .pg-title-text { font-family: 'titulos', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; }
@@ -13,7 +15,7 @@ html:lang(zh) h2, html:lang(zh) h1 .pg-title-text { font-family: 'titulos', 'Pin
 .pp-loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
 [data-theme="dark"] .pp-loader { background: #2b2b2b; }
 .pp-loader-in { text-align: center; padding: 0 24px; }
-.pp-loader-logo { position: relative; width: clamp(72px, 9vw, 110px); margin: 0 auto 30px; opacity: 0; animation: ppIn 0.6s ease forwards; }
+.pp-loader-logo { position: relative; width: clamp(130px, 13vw, 190px); margin: 0 auto 30px; opacity: 0; animation: ppIn 0.6s ease forwards; }
 .pp-loader-logo img { display: block; width: 100%; height: auto; }
 .pp-loader-logo img:first-child { opacity: 0.14; }
 .pp-logo-fill { position: absolute; inset: 0; clip-path: inset(100% 0 0 0); animation: ppFill 1.6s ease-in-out infinite; }
@@ -55,7 +57,7 @@ html:lang(zh) .pp-kicker { letter-spacing: 0.04em; }
 .pg-intro-img .pp-svg { max-height: 100%; }
 
 /* Etapas */
-.pp-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(12px, 2vw, 28px); }
+.pp-steps { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); gap: 0 clamp(8px, 1.4vw, 22px); align-items: start; }
 .pp-step { border-top: 1px solid var(--pp-ink); padding-top: 14px; }
 .pp-step.pp-opt { border-top-style: dashed; border-color: var(--pp-muted); }
 .pp-step .pp-n { display: block; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp-muted); }
@@ -123,8 +125,12 @@ html:lang(zh) .pp-badge { letter-spacing: 0.04em; }
 [data-theme="dark"] .pp-badge { background: #ececec; color: #2b2b2b; }
 /* Inversión */
 .pp-eco { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+@media (orientation: portrait), (max-width: 900px) { .pp-eco { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+.pp-price { white-space: nowrap; }
 .pp-card-main { margin-bottom: 14px; }
 .pp-card-main .pp-price { font-size: clamp(1.8rem, 2.6vw, 2.6rem) !important; }
+.pp-iva { margin: -6px 0 8px !important; font-size: 0.78rem !important; letter-spacing: 0.08em; color: var(--pp-muted) !important; }
+.pp-card-main .pp-price { margin-bottom: 4px !important; }
 .pp-roi-box { border-left: 1px solid var(--pp-line); padding-left: clamp(20px, 3vw, 44px); }
 .pp-roi { max-height: 30vh; }
 .pp-roi-box .pp-list li { padding: 7px 0; }
@@ -140,42 +146,15 @@ html:lang(zh) .pp-badge { letter-spacing: 0.04em; }
 .pp-princ { margin-top: clamp(26px, 5vh, 52px); }
 .pp-princ > div { border-top: 1px solid var(--pp-line); padding-top: 14px; }
 
-/* ---------- Animación de la solicitud: llega el camión, la grúa apoya el módulo, crece la vegetación ---------- */
-.pp-anim .pa-scene, .pp-anim .pa-truck, .pp-anim .pa-mod, .pp-anim .pa-trolley, .pp-anim .pa-cable, .pp-anim .pa-tree, .pp-anim .pa-p1, .pp-anim .pa-p2, .pp-anim .pa-cap { animation-duration: 14s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-.pp-anim .pa-truck { opacity: 0; animation-name: paTruck; }
-.pp-anim .pa-mod { animation-name: paMod; }
-.pp-anim .pa-trolley { animation-name: paTrolley; }
-.pp-anim .pa-cable { transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0.13); animation-name: paCable; }
-.pp-anim .pa-tree { transform-box: fill-box; transform-origin: 50% 100%; }
-.pp-anim .pa-t1 { animation-name: paTree1; } .pp-anim .pa-t2 { animation-name: paTree2; } .pp-anim .pa-t3 { animation-name: paTree3; } .pp-anim .pa-t4 { animation-name: paTree4; } .pp-anim .pa-t5 { animation-name: paTree5; }
-.pp-anim .pa-p1, .pp-anim .pa-p2 { animation-name: paWalk; animation-timing-function: linear; transform: translateX(170px); }
-.pp-anim .pa-p2 { animation-name: paWalk2; transform: translateX(150px); }
-.pp-anim .pa-scene { animation-name: paScene; }
-.pp-anim .pa-cap { opacity: 0.3; transition: opacity 0.3s; }
-.pp-anim .pa-c1 { animation-name: paC1; } .pp-anim .pa-c2 { animation-name: paC2; } .pp-anim .pa-c3 { animation-name: paC3; } .pp-anim .pa-c4 { animation-name: paC4; opacity: 1; }
-@keyframes paScene { 0% { opacity: 0; } 3%, 96% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes paTruck { 0% { transform: translateX(-620px); opacity: 1; } 18%, 52% { transform: translateX(0); opacity: 1; } 64% { transform: translateX(-720px); opacity: 1; } 65%, 100% { transform: translateX(-720px); opacity: 0; } }
-@keyframes paMod { 0% { transform: translate(-890px, 0); } 18%, 26% { transform: translate(-270px, 0); } 34% { transform: translate(-270px, -95px); } 44% { transform: translate(0, -95px); } 52%, 100% { transform: translate(0, 0); } }
-@keyframes paTrolley { 0%, 34% { transform: translateX(-270px); } 44%, 100% { transform: translateX(0); } }
-@keyframes paCable { 0%, 18% { transform: scaleY(0.13); } 26% { transform: scaleY(1); } 34%, 44% { transform: scaleY(0.354); } 52% { transform: scaleY(1); } 58%, 100% { transform: scaleY(0.13); } }
-@keyframes paTree1 { 0%, 62% { transform: scale(0); } 67%, 100% { transform: scale(1); } }
-@keyframes paTree2 { 0%, 64% { transform: scale(0); } 69%, 100% { transform: scale(1); } }
-@keyframes paTree3 { 0%, 66% { transform: scale(0); } 71%, 100% { transform: scale(1); } }
-@keyframes paTree4 { 0%, 68% { transform: scale(0); } 73%, 100% { transform: scale(1); } }
-@keyframes paTree5 { 0%, 70% { transform: scale(0); } 75%, 100% { transform: scale(1); } }
-@keyframes paWalk { 0%, 70% { transform: translateX(-60px); opacity: 0; } 72% { opacity: 1; } 96%, 100% { transform: translateX(170px); opacity: 1; } }
-@keyframes paWalk2 { 0%, 74% { transform: translateX(-90px); opacity: 0; } 76% { opacity: 1; } 96%, 100% { transform: translateX(150px); opacity: 1; } }
-@keyframes paC1 { 0%, 20% { opacity: 1; } 22%, 100% { opacity: 0.3; } }
-@keyframes paC2 { 0%, 20% { opacity: 0.3; } 22%, 46% { opacity: 1; } 48%, 100% { opacity: 0.3; } }
-@keyframes paC3 { 0%, 46% { opacity: 0.3; } 48%, 60% { opacity: 1; } 62%, 100% { opacity: 0.3; } }
-@keyframes paC4 { 0%, 60% { opacity: 0.3; } 62%, 100% { opacity: 1; } }
+/* ---------- Animación de la solicitud: la mueve propuesta-anim.js ---------- */
+.pp-anim .pa-cap { transition: opacity 0.4s ease; }
 
 /* ---------- Cómo trabajamos: las etapas se van marcando una por una ---------- */
 .pp-steps .pp-step:not(.pp-opt) { position: relative; border-top-color: var(--pp-line); animation: 9s ease-in-out infinite; }
 .pp-steps .pp-step:not(.pp-opt)::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--pp-ink); transform-origin: left; transform: scaleX(1); animation: 9s ease-in-out infinite; }
-.pp-steps .pp-step:nth-child(1) { animation-name: ppS1; } .pp-steps .pp-step:nth-child(1)::before { animation-name: ppL1; }
-.pp-steps .pp-step:nth-child(2) { animation-name: ppS2; } .pp-steps .pp-step:nth-child(2)::before { animation-name: ppL2; }
-.pp-steps .pp-step:nth-child(3) { animation-name: ppS3; } .pp-steps .pp-step:nth-child(3)::before { animation-name: ppL3; }
+.pp-steps .pp-s1 { animation-name: ppS1; } .pp-steps .pp-s1::before { animation-name: ppL1; }
+.pp-steps .pp-s2 { animation-name: ppS2; } .pp-steps .pp-s2::before { animation-name: ppL2; }
+.pp-steps .pp-s3 { animation-name: ppS3; } .pp-steps .pp-s3::before { animation-name: ppL3; }
 @keyframes ppS1 { 0%, 31% { opacity: 1; } 35%, 97% { opacity: 0.4; } 100% { opacity: 1; } }
 @keyframes ppS2 { 0%, 31% { opacity: 0.4; } 35%, 64% { opacity: 1; } 68%, 100% { opacity: 0.4; } }
 @keyframes ppS3 { 0%, 64% { opacity: 0.4; } 68%, 97% { opacity: 1; } 100% { opacity: 0.4; } }
@@ -184,13 +163,116 @@ html:lang(zh) .pp-badge { letter-spacing: 0.04em; }
 @keyframes ppL3 { 0%, 66% { transform: scaleX(0); } 94%, 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
 
 @media (prefers-reduced-motion: reduce) {
-    .pp-anim *, .pp-steps .pp-step, .pp-steps .pp-step::before { animation: none !important; }
-    .pp-anim .pa-cap { opacity: 1; }
+    .pp-steps .pp-step, .pp-steps .pp-step::before { animation: none !important; }
 }
 /* Etapa 3: una imagen esquemática sobre cada columna */
 .pp-e3cols .pp-fig { margin-bottom: 14px; border: 1px solid var(--pp-line); border-radius: 2px; padding: 10px; }
 .pp-e3cols .pp-svg { height: clamp(130px, 22vh, 220px); }
 /* Ventajas: idiomas como etiquetas pequeñas dentro de su tarjeta */
-.pp-card .pp-langs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; margin: 10px 0 0 !important; }
-.pp-card .pp-langs span { font-family: 'texto', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 0.8rem; color: var(--pp-ink); border: 1px solid var(--pp-line); padding: 3px 9px; border-radius: 12px; animation: ppLang2 5s ease-in-out infinite; }
+.pp-node .pp-langs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; margin: 10px 0 0 !important; }
+.pp-node .pp-langs span { font-family: 'texto', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 0.8rem; color: var(--pp-ink); border: 1px solid var(--pp-line); padding: 3px 9px; border-radius: 12px; animation: ppLang2 5s ease-in-out infinite; }
 @keyframes ppLang2 { 0%, 30%, 100% { background: transparent; color: var(--pp-ink); } 12%, 20% { background: var(--pp-ink); color: var(--pp-bg); } }
+
+/* ---------- Ventajas: tarjetas que se suman con "+" ---------- */
+.pp-plusgrid { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); gap: 10px clamp(10px, 1.4vw, 22px); align-items: center; margin-top: 8px; }
+.pp-node { background: var(--pp-bg); border: 1px solid var(--pp-line); border-radius: 22px; padding: clamp(18px, 2vw, 28px) clamp(20px, 2.2vw, 30px); box-shadow: 0 10px 30px -22px rgba(0,0,0,0.35); align-self: stretch; }
+.pp-node h3 { margin-bottom: 6px; }
+.pp-node p { margin: 0; }
+.pp-pl { font-family: 'titulos', sans-serif; font-size: clamp(1.8rem, 3vw, 2.8rem); line-height: 1; color: #000; text-align: center; }
+.pp-pl-row { grid-column: 1 / -1; }
+[data-theme="dark"] .pp-node { background: #2f2f2f; border-color: #484848; } [data-theme="dark"] .pp-pl { color: #f0f0f0; }
+@media (orientation: portrait), (max-width: 900px) { .pp-plusgrid { grid-template-columns: minmax(0, 1fr); gap: 4px; } .pp-pl { font-size: 1.6rem; } }
+
+/* ---------- Cómo trabajamos: 1 + 2 + 3 + montaje, en grande ---------- */
+.pp h2.pp-h2-sm { font-size: clamp(1.1rem, 1.7vw, 1.6rem); margin-bottom: 8px; }
+.pp-big { display: block; font-family: 'titulos', sans-serif; font-size: clamp(6rem, 18vh, 13rem); line-height: 0.85; color: #000; margin: 4px 0 6px; }
+.pp-opt .pp-big { color: transparent; -webkit-text-stroke: 1.5px var(--pp-muted); }
+.pp-plus { display: block; width: clamp(34px, 4.5vw, 64px); padding-top: clamp(46px, 9vh, 96px); }
+.pp-plus svg { display: block; width: 100%; height: auto; fill: none; stroke: #000; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+[data-theme="dark"] .pp-plus svg { stroke: #f0f0f0; }
+.pp-plus:last-of-type svg { stroke: var(--pp-muted); stroke-dasharray: 5 5; }
+/* lo secundario en gris para que mande el paso a paso */
+.pp-grey, .pp-grey h2, .pp-grey h3, .pp-grey p, .pp h2.pp-h2-sm { color: var(--pp-muted) !important; }
+.pp-steps .pp-n { color: #000 !important; } [data-theme="dark"] .pp-steps .pp-n { color: #f0f0f0 !important; }
+.pp-steps .pp-step p { color: #000; } [data-theme="dark"] .pp-steps .pp-step p { color: #e6e6e6; }
+[data-theme="dark"] .pp-big { color: #f0f0f0; }
+@media (orientation: portrait), (max-width: 900px) {
+    .pp-steps { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+    .pp-steps .pp-plus:nth-of-type(2) { display: none; }
+}
+
+/* ---------- Etapas: número gigante | entregables | dibujos ---------- */
+.pp-stage { display: grid; grid-template-columns: minmax(0, 0.55fr) minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(18px, 3vw, 52px); align-items: start; }
+.pp-stage-wide { grid-template-columns: minmax(0, 0.45fr) minmax(0, 0.9fr) minmax(0, 1.5fr); }
+.pp-num { font-family: 'titulos', sans-serif; font-size: 36vh; line-height: 0.78; color: #000; letter-spacing: -0.04em; margin-top: -0.04em; }
+[data-theme="dark"] .pp-num { color: #f0f0f0; }
+.pp-col .pp-dur { margin: -6px 0 18px; }
+.pp-stage .pp-col h2 { font-size: clamp(1.4rem, 2.2vw, 2.2rem); }
+.pp-e3list > div + div { margin-top: 14px; }
+.pp-e3list .pp-list li { padding: 5px 0; }
+.pp-e3figs { display: grid; gap: 10px; }
+.pp-e3figs .pp-fig { border: 1px solid var(--pp-line); border-radius: 2px; padding: 8px; margin: 0; }
+.pp-e3figs .pp-svg { height: clamp(90px, 21vh, 200px); }
+@media (orientation: portrait), (max-width: 900px) {
+    .pp-stage, .pp-stage-wide { grid-template-columns: minmax(0, 1fr); }
+    .pp-num { font-size: 22vh; }
+}
+
+/* ---------- Secuencia de diagramas conceptuales (Etapa 1) ---------- */
+:root { --bd-ink: #2b2b2b; --bd-top: #ffffff; --bd-l: #f1ede6; --bd-r: #dcd5c9; --bd-ground: #f4f4f2; --bd-line: #d9d9d6; --bd-shadow: rgba(0,0,0,0.08); --bd-tree: #cfe0c3; --bd-hot: #ff5a1f; --bd-hot-top: #ffd2bf; --bd-hot-l: #ff9a6b; --bd-hot-r: #ff7a3d; --bd-warm: #ffb300; --bd-sun: #ffc21a; --bd-wind: #7fa7c9; --bd-glass: #cfe3f1; --bd-z1: #f3e9da; --bd-z2: #fff4cc; --bd-z3: #e3eef6; --bd-z4: #f9e0d3; }
+[data-theme="dark"] { --bd-ink: #e8e8e8; --bd-top: #555; --bd-l: #4a4741; --bd-r: #3e3b36; --bd-ground: #333; --bd-line: #4a4a4a; --bd-shadow: rgba(0,0,0,0.3); --bd-tree: #5f7a55; --bd-hot-top: #a8553a; --bd-hot-l: #c4602f; --bd-hot-r: #a84e22; --bd-glass: #4f6c80; --bd-z1: #4a4339; --bd-z2: #4d4833; --bd-z3: #39444d; --bd-z4: #4d3c35; }
+.bd-seq { position: relative; }
+.bd-svg { height: clamp(220px, 52vh, 520px); }
+.bd-frame { opacity: 0; transition: opacity 0.5s ease; }
+.bd-frame.is-on { opacity: 1; }
+.bd-cap { position: relative; min-height: 1.8em; margin-top: 4px; }
+.bd-title { position: absolute; left: 0; top: 0; margin: 0 !important; font-family: 'titulos', sans-serif !important; font-size: clamp(1rem, 1.3vw, 1.25rem) !important; color: #000 !important; opacity: 0; transform: translateY(6px); transition: opacity 0.5s ease, transform 0.5s ease; }
+.bd-title.is-on { opacity: 1; transform: none; }
+.bd-n { color: var(--bd-hot); margin-right: 6px; }
+[data-theme="dark"] .bd-title { color: #f0f0f0 !important; }
+.bd-dots { display: flex; gap: 6px; margin-top: 10px; }
+.bd-dot { width: 22px; height: 3px; border: 0; padding: 0; background: var(--pp-line); border-radius: 2px; pointer-events: none; transition: background 0.3s; }
+.bd-dot.is-on { background: var(--bd-hot); }
+
+/* ---------- Etapa 3: esquemas tipo plano (blueprint): fondo azul pastel, todo en blanco ---------- */
+.pp-e3figs .pp-fig { background: #7da7d9; border-color: #7da7d9; }
+.pp-e3figs .pp-svg * { stroke: #fff !important; }
+.pp-e3figs .pp-svg [fill]:not([fill="none"]) { fill: rgba(255,255,255,0.12) !important; }
+.pp-e3figs .pp-svg text, .pp-e3figs .pp-svg polygon[fill], .pp-e3figs .pp-svg path[fill="var(--pc-load)"] { fill: #fff !important; stroke: none !important; }
+.pp-e3figs .pp-svg g[fill="var(--pc-load)"] path { fill: #fff !important; }
+[data-theme="dark"] .pp-e3figs .pp-fig { background: #3c5f88; border-color: #3c5f88; }
+/* Cada sección centrada en la altura de la pantalla (si no entra, arranca arriba y propuesta.js la achica) */
+.swiper-slide main.pp { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+.swiper-slide main.pp > .pp-in { margin-block: auto; width: 100%; flex: none; }
+/* Nombre del cliente en el título */
+.pp-client { font-family: 'titulos', sans-serif; letter-spacing: 0.02em; }
+.pp-client::after { content: ''; display: inline-block; width: 1px; height: 0.8em; background: currentColor; opacity: 0.35; margin: 0 0.55em; vertical-align: -0.05em; }
+.pp-title-type { font-weight: 300; opacity: 0.6; }
+.pp-place { font-size: clamp(2rem, 3.6vw, 3.4rem) !important; line-height: 1 !important; margin-bottom: 4px !important; }
+.pp-place-sub { margin-top: 0 !important; font-size: clamp(0.95rem, 1.2vw, 1.15rem) !important; letter-spacing: 0.06em; color: var(--pp-muted) !important; }
+@media (max-width: 600px) { .pp-client::after { display: none; } .pp-title-type { display: block; font-size: 0.6em; } }
+
+/* Etapas en pantalla grande: tres columnas fijas iguales en las tres etapas, número centrado en la altura y siempre del mismo tamaño */
+@media (orientation: landscape) and (min-width: 901px) {
+    .swiper-slide main.pp.pp-staged > .pp-in { height: 100%; margin: 0; }
+    .pp-staged .pp-stage { height: 100%; align-items: center; }
+    .pp-staged .pp-stage > * { min-height: 0; max-height: 100%; }
+    .pp-staged .pp-num { align-self: center; font-size: 34vh; line-height: 0.74; margin: 0; text-align: left; }
+}
+
+/* ---------- Etapa 3 en cuatro columnas: número | cálculo | planos | manual ---------- */
+.pp-stage4 { grid-template-columns: minmax(0, 0.55fr) minmax(0, 3.35fr); }
+.pp-e3head { margin-bottom: clamp(12px, 2.4vh, 24px); }
+.pp-e3head h2 { max-width: none !important; }
+.pp-e3cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 32px); }
+.pp-e3cols .pp-fig { margin: 0 0 12px; }
+.pp-e3cols h3 { margin-bottom: 6px; }
+.pp-e3cols .pp-list li { padding: 5px 0; }
+.pp-bp { background: #7da7d9; border: 1px solid #7da7d9; border-radius: 2px; padding: 8px; }
+.pp-bp .pp-svg { height: clamp(100px, 22vh, 210px); }
+.pp-bp .pp-svg * { stroke: #fff !important; }
+.pp-bp .pp-svg [fill]:not([fill="none"]) { fill: rgba(255,255,255,0.12) !important; }
+.pp-bp .pp-svg text, .pp-bp .pp-svg polygon[fill] { fill: #fff !important; stroke: none !important; }
+.pp-bp .pp-svg g[fill="var(--pc-load)"] path { fill: #fff !important; }
+[data-theme="dark"] .pp-bp { background: #3c5f88; border-color: #3c5f88; }
+@media (orientation: portrait), (max-width: 900px) { .pp-stage4 { grid-template-columns: minmax(0, 1fr); } .pp-e3cols { grid-template-columns: minmax(0, 1fr); } }
