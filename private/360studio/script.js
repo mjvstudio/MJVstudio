@@ -528,15 +528,23 @@ function snapshotToOverlay() {
 
 // Navegar a otra escena con el efecto configurado.
 //   from: { yaw, pitch } del hotspot clickeado (opcional, para el efecto "acercarse")
-// Vista con la que se llega a una escena por un vínculo: se conserva el rumbo en el plano.
-// Solo si las dos escenas están alineadas con el plano; si no, abre con su vista inicial.
+// Vista con la que se llega a una escena por un vínculo: se sigue mirando hacia adelante.
+// Si no hay vínculo de regreso ni plano alineado, abre con su vista inicial.
 function arrivalView(fromScene, toScene, hotspotYaw) {
-    if (fromScene === toScene || !isSceneAligned(fromScene) || !isSceneAligned(toScene)) return undefined;
-    const rad = Math.PI / 180;
-    const y0 = s => s.initialViewParameters?.yaw || 0;
-    const o = s => (s.planOrientation || 0) * rad;
-    const heading = o(fromScene) - (hotspotYaw + Math.PI - y0(fromScene));
-    return { yaw: y0(toScene) + o(toScene) - heading, pitch: 0 };
+    if (fromScene === toScene) return undefined;
+    // 1) El plano: se conserva el rumbo que marca el ojo
+    if (isSceneAligned(fromScene) && isSceneAligned(toScene)) {
+        const rad = Math.PI / 180;
+        const y0 = s => s.initialViewParameters?.yaw || 0;
+        const o = s => (s.planOrientation || 0) * rad;
+        const heading = o(fromScene) - (hotspotYaw + Math.PI - y0(fromScene));
+        return { yaw: y0(toScene) + o(toScene) - heading, pitch: 0 };
+    }
+    // 2) Sin plano: el vínculo de regreso marca por dónde se entró, así que se llega de espaldas a él
+    //    (el yaw del vínculo está a 180° del de la cámara que lo mira, por eso se usa tal cual)
+    const fromIndex = projectData.scenes.indexOf(fromScene);
+    const back = (toScene.linkHotspots || []).find(h => h.targetIndex === fromIndex && Number.isFinite(h.yaw));
+    return back ? { yaw: back.yaw, pitch: 0 } : undefined;
 }
 
 async function navigateToScene(index, from = null) {

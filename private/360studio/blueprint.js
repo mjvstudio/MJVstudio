@@ -183,7 +183,8 @@ export function updateBlueprintDotPosition(x, y) {
 }
 
 // Escena alineada con el plano: al llegar por un vínculo se sigue mirando hacia donde se caminaba
-export const isSceneAligned = (s) => !!s && (s.planAligned ?? !!s.planOrientation);
+// Con un plano cargado se toma como alineada, salvo que se desactive a mano en el panel del ojo
+export const isSceneAligned = (s) => !!s && (s.planAligned ?? (!!s.planOrientation || !!projectData?.levels?.length));
 function syncAlignToggle(s) {
     document.getElementById('bpAlignToggle')?.classList.toggle('active', isSceneAligned(s));
 }
