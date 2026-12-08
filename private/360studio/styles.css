@@ -2939,3 +2939,52 @@ body.presentation:not(.readonly) #exitPresentationBtn { display: flex; }
 #emptyState .empty-actions .pm-btn { width: 100%; font-size: 15px; padding: 13px; border: 0; cursor: pointer; font-family: inherit; }
 #emptyState .empty-note { margin-top: 12px !important; font-size: 12px !important; color: rgba(255,255,255,0.5) !important; }
 body.readonly #driveBtn, body.presentation #driveBtn { display: none !important; }
+
+/* ==========================================
+   LISTA DE ESCENAS: X para eliminar, nombre completo y opciones siempre visibles
+   ========================================== */
+#sceneList { width: 400px; right: -420px; overflow-x: hidden; }
+#sceneList .scene { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 44px; box-sizing: border-box; }
+#sceneList .scene-name-wrap { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+#sceneList .scene-name-text {
+    flex: 1 1 auto; min-width: 0; line-height: 1.25; overflow: hidden; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+#sceneList .scene-list-input { flex: 1 1 auto; min-width: 0; width: auto; }
+#sceneList .scene-edit-icon { flex: 0 0 auto; }
+#sceneList .scene-level-select { flex: 0 0 auto; max-width: 110px; }
+.scene-delete-btn {
+    flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
+    background: transparent; color: rgba(255,255,255,0.6); font: 20px/1 Arial, sans-serif; cursor: pointer;
+}
+.scene-delete-btn:hover, .scene-delete-btn:focus-visible { background: rgba(200,0,0,0.9); color: #fff; }
+#sceneUndoToast {
+    position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 1000000;
+    display: flex; align-items: center; gap: 14px; max-width: min(90vw, 460px); box-sizing: border-box;
+    padding: 10px 12px 10px 16px; border-radius: 12px; background: rgba(0,0,0,0.9); color: #fff; font-size: 14px;
+}
+#sceneUndoToast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sceneUndoToast button { flex: 0 0 auto; border: 0; border-radius: 8px; padding: 8px 12px; background: #ffaa00; color: #000; font-weight: bold; cursor: pointer; }
+
+/* ---------- AÑADIR PLANOS ---------- */
+#planEmptyPanel {
+    display: none; position: fixed; right: 20px; bottom: 84px; width: 300px; max-width: calc(100vw - 40px); box-sizing: border-box;
+    z-index: 30; padding: 20px; border-radius: 16px; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); color: #fff;
+}
+#planEmptyPanel.enabled { display: block; }
+#planEmptyPanel h3 { margin: 0 0 8px; font-size: 17px; }
+#planEmptyPanel p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,0.75); }
+#planEmptyPanel .pm-btn { width: 100%; border: 0; font-family: inherit; }
+#addPlanBtn {
+    display: none; position: fixed; right: 20px; top: 84px; z-index: 40; border: 0; border-radius: 12px; padding: 11px 16px;
+    background: linear-gradient(135deg, rgba(180,0,0,0.95), rgba(120,0,0,0.85)); color: #fff; font: bold 14px inherit; font-family: inherit; cursor: pointer;
+}
+#addPlanBtn.enabled { display: block; }
+body.readonly .scene-delete-btn, body.presentation .scene-delete-btn,
+body.readonly #addPlanBtn, body.presentation #addPlanBtn,
+body.presentation #planEmptyPanel, body.presentation #sceneUndoToast { display: none !important; }
+@media (max-width: 768px) {
+    #sceneList { width: 90%; right: -95%; bottom: 130px; }
+    #sceneList.enabled { right: 5%; }
+    .scene-delete-btn { width: 36px; height: 36px; }
+}

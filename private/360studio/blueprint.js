@@ -10,7 +10,6 @@ let blueprintImageLoaded = false;
 let savedPlanPosition = { x: 0.5, y: 0.5 };
 let isDraggingBlueprintDot = false;
 let blueprintScale = 1;
-let lastBlueprintAngle = 0;
 let accumulatedBlueprintRotation = 0;
 
 let offsetX = 0;
@@ -183,18 +182,24 @@ export function updateBlueprintDotPosition(x, y) {
     blueprintDot.style.top = `${py}px`;
 }
 
+// Escena alineada con el plano: al llegar por un vínculo se sigue mirando hacia donde se caminaba
+export const isSceneAligned = (s) => !!s && (s.planAligned ?? !!s.planOrientation);
+function syncAlignToggle(s) {
+    document.getElementById('bpAlignToggle')?.classList.toggle('active', isSceneAligned(s));
+}
+
 export function updateBlueprintRotation() {
     if (!blueprintDot || !camera) return;
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    let rawAngle = THREE.MathUtils.radToDeg(Math.atan2(-forward.x, forward.z));
-    let delta = rawAngle - lastBlueprintAngle;
-    if (delta > 180) delta -= 360;
-    else if (delta < -180) delta += 360;
-    accumulatedBlueprintRotation += delta;
-    lastBlueprintAngle = rawAngle;
     const sceneData = projectData.scenes[currentSceneIndex];
-    const calibrationOffset = (sceneData && sceneData.planOrientation) || 0;
-    const finalRotation = accumulatedBlueprintRotation + calibrationOffset;
+    // planOrientation = giro del ojo cuando se mira la vista inicial de la escena
+    const yaw = Math.atan2(-forward.x, -forward.z);
+    const yaw0 = sceneData?.initialViewParameters?.yaw || 0;
+    const target = ((sceneData && sceneData.planOrientation) || 0) - THREE.MathUtils.radToDeg(yaw - yaw0);
+    // por el camino corto, para que el ojo no dé una vuelta entera al cruzar los 180°
+    const delta = ((target - accumulatedBlueprintRotation) % 360 + 540) % 360 - 180;
+    accumulatedBlueprintRotation += delta;
+    const finalRotation = accumulatedBlueprintRotation;
     blueprintDot.style.transform = `translate(-50%, -50%) rotate(${finalRotation}deg)`;
 }
 
@@ -784,6 +789,10 @@ function bindControls() {
         e.stopPropagation();
         if (!isRO()) lvlInput?.click();
     });
+    ['planEmptyAddBtn', 'addPlanBtn'].forEach(id => document.getElementById(id)?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!isRO()) lvlInput?.click();
+    }));
     lvlInput?.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
@@ -819,11 +828,21 @@ function bindControls() {
         saveToLocalStorage();
     });
 
+    document.getElementById('bpAlignToggle')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const s = projectData.scenes[currentSceneIndex];
+        if (!s || isRO()) return;
+        s.planAligned = !isSceneAligned(s);
+        syncAlignToggle(s);
+        saveToLocalStorage();
+    });
     bpOrientationSlider.addEventListener('input', () => {
         const val = parseInt(bpOrientationSlider.value, 10);
         bpOrientationValue.textContent = `${val}°`;
         if (!projectData.scenes[currentSceneIndex]) return;
         projectData.scenes[currentSceneIndex].planOrientation = val;
+        projectData.scenes[currentSceneIndex].planAligned = true;
+        syncAlignToggle(projectData.scenes[currentSceneIndex]);
         saveToLocalStorage();
         updateBlueprintRotation();
     });
@@ -953,13 +972,8 @@ export function updateBlueprintFromScene(sceneData, sceneIndex) {
 
     sceneData.planOrientation = sceneData.planOrientation ?? 0;
 
-    // Resetear acumuladores de rotación
-    accumulatedBlueprintRotation = 0;
-    if (camera) {
-        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-        lastBlueprintAngle = THREE.MathUtils.radToDeg(Math.atan2(-forward.x, forward.z));
-    }
     updateBlueprintRotation();
+    syncAlignToggle(sceneData);
 
     // Sincronizar slider de orientación
     if (bpOrientationSlider) {

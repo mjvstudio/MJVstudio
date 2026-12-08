@@ -16,7 +16,8 @@ import {
     preloadBlueprintImage,
     updateBlueprintFromScene,
     updateBlueprintRotation,
-    setBlueprintProjectData
+    setBlueprintProjectData,
+    isSceneAligned
 } from './blueprint.js';
 
 import * as Cloud from './cloud.js';
@@ -527,13 +528,25 @@ function snapshotToOverlay() {
 
 // Navegar a otra escena con el efecto configurado.
 //   from: { yaw, pitch } del hotspot clickeado (opcional, para el efecto "acercarse")
+// Vista con la que se llega a una escena por un vínculo: se conserva el rumbo en el plano.
+// Solo si las dos escenas están alineadas con el plano; si no, abre con su vista inicial.
+function arrivalView(fromScene, toScene, hotspotYaw) {
+    if (fromScene === toScene || !isSceneAligned(fromScene) || !isSceneAligned(toScene)) return undefined;
+    const rad = Math.PI / 180;
+    const y0 = s => s.initialViewParameters?.yaw || 0;
+    const o = s => (s.planOrientation || 0) * rad;
+    const heading = o(fromScene) - (hotspotYaw + Math.PI - y0(fromScene));
+    return { yaw: y0(toScene) + o(toScene) - heading, pitch: 0 };
+}
+
 async function navigateToScene(index, from = null) {
     if (transitioning || !projectData.scenes[index]) return;
     const settings = projectData.settings || {};
     const mode = settings.transition || 'zoom';
     const dur = Math.max(200, Math.min(3000, settings.transitionMs || 900));
+    const view = from ? arrivalView(projectData.scenes[currentSceneIndex], projectData.scenes[index], from.yaw) : undefined;
     if (mode === 'none' || !scene.background || index === currentSceneIndex) {
-        return loadScene(index);
+        return loadScene(index, { view });
     }
     transitioning = true;
     document.body.classList.add('transitioning');
@@ -555,7 +568,7 @@ async function navigateToScene(index, from = null) {
         }
         // 2) Congelar el frame actual y cargar la escena nueva por debajo
         snapshotToOverlay();
-        const ok = await loadScene(index);
+        const ok = await loadScene(index, { view });
         if (!ok) return;
         // 3) Fundido (y en modo zoom, la escena nueva "llega" desde más cerca)
         const fadeMs = mode === 'zoom' ? dur * 0.55 : dur;
@@ -587,6 +600,8 @@ function closeAllPanels() {
     document.getElementById('addScenesBtn')?.classList.remove('enabled');
     if (blueprintContainer) blueprintContainer.classList.remove('enabled');
     if (blueprintToggle) blueprintToggle.classList.remove('enabled');
+    document.getElementById('planEmptyPanel')?.classList.remove('enabled');
+    document.getElementById('addPlanBtn')?.classList.remove('enabled');
     infoTextContainer.classList.remove('enabled');
     infoGeneralBtn?.classList.remove('enabled');
     document.getElementById('addInfoBtn')?.classList.remove('enabled');
@@ -612,7 +627,16 @@ function toggleSceneList() {
 
 function toggleBlueprint() {
     const was = blueprintContainer?.classList.contains('enabled');
+    const emptyWas = document.getElementById('planEmptyPanel')?.classList.contains('enabled');
     closeAllPanels();
+    // Todavía sin planos: panel con el botón para cargar el primero
+    if (!projectData.levels?.length && !readOnly && !document.body.classList.contains('presentation')) {
+        if (!emptyWas) {
+            document.getElementById('planEmptyPanel')?.classList.add('enabled');
+            blueprintToggle?.classList.add('enabled');
+        }
+        return;
+    }
     if (!was) {
         const open = () => {
             blueprintContainer.classList.add('enabled');
@@ -620,6 +644,7 @@ function toggleBlueprint() {
             blueprintConfigToggle.classList.add('enabled');
             if (blueprintEyeBtn) blueprintEyeBtn.classList.add('enabled');
             if (blueprintAreaBtn) blueprintAreaBtn.classList.add('enabled');
+            document.getElementById('addPlanBtn')?.classList.add('enabled');
         };
         preloadBlueprintImage().then(() => { open(); updateBlueprintRotation(); })
             .catch(() => showMessage(projectData.levels?.length ? 'No se pudo cargar el plano' : 'Este proyecto todavía no tiene planos', 3000));
@@ -719,24 +744,25 @@ function populateSceneList() {
         const li = document.createElement('li');
         li.className = 'scene';
         if (idx === currentSceneIndex) li.classList.add('current');
-        li.style.position = 'relative';
-        li.style.display = 'flex';
-        li.style.alignItems = 'center';
-        li.style.justifyContent = 'space-between';
-        li.style.gap = '8px';
-        li.style.padding = '8px 12px';
+        // Eliminar escena (X a la izquierda)
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'scene-delete-btn';
+        deleteBtn.textContent = '×';
+        deleteBtn.title = 'Eliminar escena';
+        deleteBtn.setAttribute('aria-label', `Eliminar ${s.name || s.id}`);
+        deleteBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteScene(idx);
+        });
 
         const nameContainer = document.createElement('div');
-        nameContainer.style.display = 'flex';
-        nameContainer.style.alignItems = 'center';
-        nameContainer.style.gap = '6px';
-        nameContainer.style.flex = '1';
+        nameContainer.className = 'scene-name-wrap';
 
         const nameSpan = document.createElement('span');
         nameSpan.textContent = s.name || s.id;
-        nameSpan.style.whiteSpace = 'nowrap';
-        nameSpan.style.overflow = 'hidden';
-        nameSpan.style.textOverflow = 'ellipsis';
+        nameSpan.className = 'scene-name-text';
+        nameSpan.title = s.name || s.id;
 
         const editIcon = document.createElement('img');
         editIcon.src = 'img/pencil.png';
@@ -823,8 +849,10 @@ function populateSceneList() {
         });
 
         if (readOnly) levelSelect.disabled = true;
+        if (!readOnly) li.appendChild(deleteBtn);
         li.appendChild(nameContainer);
-        li.appendChild(levelSelect);
+        // sin planos cargados no hay nada para elegir
+        if (levelsList.length) li.appendChild(levelSelect);
 
         li.addEventListener('mouseenter', () => {
             if (window.showThumbnailForScene) window.showThumbnailForScene(s.id, li);
@@ -841,6 +869,98 @@ function populateSceneList() {
 
         sceneListUl.appendChild(li);
     });
+}
+
+// ==========================================
+// ELIMINAR ESCENA (con opción de deshacer)
+// ==========================================
+let pendingSceneUndo = null;
+
+function closeSceneUndo() {
+    if (!pendingSceneUndo) return;
+    clearTimeout(pendingSceneUndo.timer);
+    pendingSceneUndo.toast.remove();
+    pendingSceneUndo = null;
+}
+
+// Muestra la escena idx después de cambiar la lista; sin escenas, deja el visor vacío
+function refreshAfterSceneChange(idx) {
+    currentSceneIndex = Math.max(0, Math.min(idx, projectData.scenes.length - 1));
+    if (!projectData.scenes.length) {
+        sceneLoadToken++;   // descarta una carga en curso
+        if (scene.background && scene.background.isTexture) scene.background.dispose();
+        scene.background = null;
+        document.querySelectorAll('.dx-label').forEach(el => el.remove());
+        updateDirectrices();
+        updateCommentDisplay(0);
+        closeAllPanels();
+    }
+    renderHotspots();
+    loadScene(currentSceneIndex);
+}
+
+function deleteScene(idx) {
+    const removed = projectData.scenes[idx];
+    if (!removed || readOnly || transitioning || addingScenes) return;
+    closeSceneUndo();
+    window.hideThumbnail?.();
+    const project = projectData;
+    const wasCurrent = idx === currentSceneIndex;
+    project.scenes.splice(idx, 1);
+
+    // Los vínculos guardan el número de escena: se quitan los que iban a la eliminada y se corren los demás
+    const removedLinks = [];
+    project.scenes.forEach(s => {
+        s.linkHotspots = (s.linkHotspots || []).filter(h => {
+            if (h.targetIndex === idx) { removedLinks.push([s.id, h]); return false; }
+            if (h.targetIndex > idx) h.targetIndex--;
+            return true;
+        });
+    });
+    (removed.linkHotspots || []).forEach(h => { if (h.targetIndex > idx) h.targetIndex--; });
+
+    if (wasCurrent) refreshAfterSceneChange(idx);
+    else {
+        if (idx < currentSceneIndex) currentSceneIndex--;
+        updateBlueprintFromScene(project.scenes[currentSceneIndex]);
+        renderHotspots();
+    }
+    populateSceneList();
+    saveToLocalStorage();
+
+    const toast = document.createElement('div');
+    toast.id = 'sceneUndoToast';
+    const label = document.createElement('span');
+    label.textContent = `Se eliminó "${removed.name || removed.id}"`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Deshacer';
+    toast.append(label, btn);
+    document.body.appendChild(toast);
+
+    btn.addEventListener('click', () => {
+        if (transitioning || addingScenes) return;
+        closeSceneUndo();
+        if (projectData !== project) { showMessage('El proyecto cambió: ya no se puede deshacer', 3000); return; }
+        const at = Math.min(idx, project.scenes.length);
+        project.scenes.forEach(s => s.linkHotspots.forEach(h => { if (h.targetIndex >= at) h.targetIndex++; }));
+        (removed.linkHotspots || []).forEach(h => { if (h.targetIndex >= at) h.targetIndex++; });
+        project.scenes.splice(at, 0, removed);
+        removedLinks.forEach(([sid, h]) => {
+            h.targetIndex = at;
+            project.scenes.find(s => s.id === sid)?.linkHotspots.push(h);
+        });
+        if (wasCurrent) refreshAfterSceneChange(at);
+        else {
+            if (at <= currentSceneIndex) currentSceneIndex++;
+            updateBlueprintFromScene(project.scenes[currentSceneIndex]);
+            renderHotspots();
+        }
+        populateSceneList();
+        saveToLocalStorage();
+    });
+
+    pendingSceneUndo = { toast, timer: setTimeout(closeSceneUndo, 10000) };
 }
 
 function editSceneName(sceneIndex, nameSpan) {
@@ -1434,9 +1554,11 @@ async function addLevelFiles(files, statusEl) {
 window.addLevelFiles = async (files) => {
     try {
         showMessage('Subiendo plano...', 0);
+        const first = !projectData.levels?.length;
         const n = await addLevelFiles(files);
         saveToLocalStorage();
         populateSceneList();
+        if (first) { closeAllPanels(); toggleBlueprint(); }   // mostrar el primer plano apenas se carga
         showMessage(`${n} plano${n !== 1 ? 's' : ''} añadido${n !== 1 ? 's' : ''} ✓ — asignalo a cada escena desde la lista`, 4000);
     } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); }
 };
@@ -1626,6 +1748,7 @@ async function confirmAddScenes() {
     const levelsToAdd = (addScenesMode === 'project' || addScenesMode === 'drive') ? detectedLevels : [];
     if (toAdd.length === 0 && levelsToAdd.length === 0) { showMessage('No hay escenas válidas para añadir', 2500); return; }
     if (readOnly) return;
+    closeSceneUndo();
     addingScenes = true;
     const startCount = projectData.scenes.length;
     let added = 0, updated = 0;
@@ -1666,7 +1789,7 @@ async function confirmAddScenes() {
                     fillEl.style.width = `${pct + Math.round(p * (45 / toAdd.length))}%`;
                 });
             }
-            if (existing) forgetScenePaths(base);
+            forgetScenePaths(base);   // también limpia restos de una escena eliminada con el mismo nombre
             let fi = 0;
             for (const [face, file] of Object.entries(faceBlobs)) {
                 const ext = (file.name ? file.name.split('.').pop() : 'jpg').toLowerCase();
@@ -2973,8 +3096,8 @@ async function init() {
     animate();
 }
 
-function applyInitialView(sceneData) {
-    const params = sceneData.initialViewParameters || { yaw: 0, pitch: 0, fov: 1.2 };
+function applyInitialView(sceneData, view) {
+    const params = { ...(sceneData.initialViewParameters || { yaw: 0, pitch: 0, fov: 1.2 }), ...(view || {}) };
     cameraYaw = params.yaw || 0;
     cameraPitch = params.pitch || 0;
     camera.fov = Math.max(FOV_MIN, Math.min(FOV_MAX, (params.fov || 1.2) * 50));

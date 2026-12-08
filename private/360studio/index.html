@@ -8,12 +8,14 @@
     <!-- PÁGINA PRIVADA: herramienta interna del estudio. No aparece en Google (noindex) ni en el mapa del sitio. -->
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/png" href="../../assets/logo_2.png">
-    <link rel="stylesheet" href="gate.css">
-    <script>window.STUDIO_WEB = true;</script>
+    <link rel="stylesheet" href="gate.css?v=20261208b">
+    <script>window.STUDIO_WEB = true;
+        // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
+        window.STUDIO_VERSION = '20261208b';</script>
 
-    <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="hotspot-editor.css">
-    <link rel="stylesheet" href="blueprint.css">
+    <link rel="stylesheet" href="styles.css?v=20261208b">
+    <link rel="stylesheet" href="hotspot-editor.css?v=20261208b">
+    <link rel="stylesheet" href="blueprint.css?v=20261208b">
     <script src="https://cdn.jsdelivr.net/npm/screenfull@5.2.0/dist/screenfull.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -396,6 +398,15 @@
         </div>
     </div>
 
+    <!-- Proyecto sin planos: cargar el primero -->
+    <div id="planEmptyPanel">
+        <h3>Todavía no hay planos</h3>
+        <p>Cargá la planta del proyecto en JPG o PNG. Podés elegir varias si tiene más de un nivel.</p>
+        <button type="button" id="planEmptyAddBtn" class="pm-btn pm-btn--primary">+ Añadir plano</button>
+    </div>
+    <!-- Botón flotante añadir plano — aparece cuando el plano está abierto -->
+    <button type="button" id="addPlanBtn" title="Añadir otro plano">+ Plano</button>
+
     <!-- PLANO Y SUS CONTROLES -->
     <div id="blueprintContainer">
         <div class="blueprint-wrapper">
@@ -549,10 +560,14 @@
             </div>
             <div class="bp-eye-row bp-eye-row--col">
                 <div class="bp-eye-row-header">
-                    <span class="bp-eye-label">Rotación del indicador</span>
+                    <span class="bp-eye-label">Girar hasta que apunte a lo que mirás</span>
                     <span class="bp-value" id="bpOrientationValue">0°</span>
                 </div>
                 <input type="range" id="bpOrientationSlider" min="-180" max="180" step="1" value="0">
+            </div>
+            <div class="bp-eye-row" title="Al llegar por un vínculo, la vista sigue mirando hacia donde caminabas">
+                <span class="bp-eye-label">Vista alineada con el plano</span>
+                <div class="bp-toggle" id="bpAlignToggle"><div class="bp-toggle-knob"></div></div>
             </div>
         </div>
     </div>
@@ -572,18 +587,23 @@
         </div>
     </div>
 
-    <script src="google-config.js"></script>
-    <script src="data.js"></script>
+    <script src="google-config.js?v=20261208b"></script>
+    <script src="data.js?v=20261208b"></script>
     <script type="importmap">
         {
             "imports": {
-                "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "./script.js": "./script.js?v=20261208b",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=20261208b",
+                "./blueprint.js": "./blueprint.js?v=20261208b",
+                "./cloud.js": "./cloud.js?v=20261208b",
+                "./drive.js": "./drive.js?v=20261208b"
             }
         }
     </script>
     <script src="../../analytics.js"></script>
-    <script src="users.js"></script>
-    <script src="gate.js"></script>
+    <script src="users.js?v=20261208b"></script>
+    <script src="gate.js?v=20261208b"></script>
 </body>
 
 </html>
