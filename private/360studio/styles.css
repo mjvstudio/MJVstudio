@@ -2976,7 +2976,7 @@ body.readonly #driveBtn, body.presentation #driveBtn { display: none !important;
 #planEmptyPanel p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,0.75); }
 #planEmptyPanel .pm-btn { width: 100%; border: 0; font-family: inherit; }
 #addPlanBtn {
-    display: none; position: fixed; right: 20px; top: 84px; z-index: 40; border: 0; border-radius: 12px; padding: 11px 16px;
+    display: none; position: fixed; right: 20px; top: 112px; z-index: 40; border: 0; border-radius: 12px; padding: 11px 16px;
     background: linear-gradient(135deg, rgba(180,0,0,0.95), rgba(120,0,0,0.85)); color: #fff; font: bold 14px inherit; font-family: inherit; cursor: pointer;
 }
 #addPlanBtn.enabled { display: block; }
@@ -2988,3 +2988,10 @@ body.presentation #planEmptyPanel, body.presentation #sceneUndoToast { display: 
     #sceneList.enabled { right: 5%; }
     .scene-delete-btn { width: 36px; height: 36px; }
 }
+
+/* Versión del Studio, debajo del logo */
+#studioVersion {
+    position: fixed; top: 82px; right: 20px; width: 52px; z-index: 20; text-align: center; pointer-events: none;
+    font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.9); text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+}
+body.presentation #studioVersion, html.gate-locked #studioVersion { display: none; }
