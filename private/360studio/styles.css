@@ -2995,3 +2995,37 @@ body.presentation #planEmptyPanel, body.presentation #sceneUndoToast { display: 
     font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.9); text-shadow: 0 1px 3px rgba(0,0,0,0.9);
 }
 body.presentation #studioVersion, html.gate-locked #studioVersion { display: none; }
+
+/* ---------- v1.0.1: ORDENAR ESCENAS ---------- */
+.scene-drag { flex: 0 0 auto; padding: 6px 2px; color: rgba(255,255,255,0.55); font-size: 18px; line-height: 1; cursor: grab; touch-action: none; user-select: none; }
+.scene-drag:hover { color: #fff; }
+.scene-number { flex: 0 0 auto; width: 30px; height: 26px; padding: 0; box-sizing: border-box; border: 1px solid transparent; border-radius: 8px; background: rgba(255,255,255,0.1); color: #fff; font: 600 12px 'Segoe UI', sans-serif; text-align: center; }
+.scene-number:hover, .scene-number:focus { border-color: #ffaa00; outline: none; }
+#sceneList .scene { gap: 8px; }
+#sceneList .scene.dragging { background: rgba(255,170,0,0.28); cursor: grabbing; }
+body.presentation .scene-drag, body.presentation .scene-number { display: none; }
+
+/* ---------- v1.0.1: GUARDADO EN EL NAVEGADOR ---------- */
+body.local #cloudBar { display: flex; top: 98px; }
+body.local #cloudProjectsSection { display: block; }
+
+/* ---------- v1.0.1: CELULAR ---------- */
+@media (max-width: 600px) {
+    #studioVersion { top: 60px; right: 4px; }
+    body.local #cloudBar { top: 86px; }
+    #button-bar { left: 10px; right: 10px; bottom: 12px; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    #button-bar .btn-separator { display: none; }
+    body:not(.presentation) #button-bar { max-width: 300px; margin-left: auto; }
+    #sceneNameDisplay { white-space: normal; bottom: 118px; max-width: calc(100vw - 150px); font-size: 0.85rem; text-align: center; left: 10px; transform: none; text-align: left; max-height: 3.6em; overflow: hidden; }
+    body.presentation #sceneNameDisplay { bottom: 66px; max-width: calc(100vw - 20px); }
+    #addScenesBtn, #blueprintAreaBtn, #blueprintEyeBtn, #blueprintConfigToggle { bottom: 118px !important; }
+    #sceneList { bottom: 176px; max-height: 55vh; }
+    #planEmptyPanel { bottom: 118px; }
+    #blueprintContainer { bottom: auto; top: 46%; }
+    #sceneUndoToast { bottom: 176px; width: max-content; }
+    #sceneList .scene { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+    #sceneList .scene-name-wrap { flex: 1 1 120px; }
+    #sceneList .scene-level-select { margin-left: auto; }
+    .scene-drag { padding: 10px 4px; }
+    .scene-number { font-size: 16px; height: 32px; }
+}

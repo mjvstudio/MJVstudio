@@ -22,6 +22,7 @@ import {
 
 import * as Cloud from './cloud.js';
 import * as Drive from './drive.js';
+import * as Local from './local.js';
 
 // ==========================================
 // BLOQUE 1: CONFIGURACIÓN DE LA ESFERA ALÁMBRICA
@@ -209,10 +210,115 @@ function saveToLocalStorage() {
         return;
     }
     dirtySinceExport = true;
-    if (window.STUDIO_WEB) return;
+    if (window.STUDIO_WEB) { scheduleLocalSave(); return; }
     if (!store.set('mjv_projectData', JSON.stringify(projectData))) {
         showMessage('No se pudo guardar en el navegador (espacio lleno)', 3000);
     }
+}
+
+// ==========================================
+// GUARDADO AUTOMÁTICO EN ESTE NAVEGADOR (versión web)
+// ==========================================
+let localPid = null;          // proyecto guardado que está abierto (null = todavía sin guardar)
+let localPaused = false;      // mientras se abre otro proyecto
+let localPending = false;     // hay cambios sin guardar
+let localStale = false;       // el mismo proyecto se cambió en otra pestaña
+let localTimer = null;
+let localChain = Promise.resolve();
+let localChannel = null;
+const localOn = () => !!window.STUDIO_WEB && !Cloud.isCloud() && Local.isReady();
+
+function setLocalStatus(state, text) {
+    const el = document.getElementById('saveStatus');
+    if (el) { el.dataset.state = state; el.textContent = text; }
+}
+
+function scheduleLocalSave() {
+    if (!localOn() || localPaused || localStale) return;
+    if (!localPid && !projectData.scenes.length && !projectData.levels?.length) return;   // proyecto vacío
+    localPending = true;
+    setLocalStatus('pending', 'Guardando…');
+    clearTimeout(localTimer);
+    localTimer = setTimeout(flushLocalSave, 500);
+}
+
+function flushLocalSave() {
+    clearTimeout(localTimer);
+    if (!localPending || !localOn() || localStale) return localChain;
+    localPending = false;
+    if (!localPid) localPid = Local.newId();
+    const pid = localPid, data = JSON.parse(JSON.stringify(projectData));
+    // Solo las imágenes de escenas y planos que siguen en el proyecto
+    const blobs = {};
+    const bases = data.scenes.map(s => `project/${s.id}/`);
+    const levels = new Set((data.levels || []).map(l => `project/niveles/${l}`));
+    for (const [path, blob] of Object.entries(sceneImageBlobs)) {
+        if (levels.has(path) || bases.some(b => path.startsWith(b))) blobs[path] = blob;
+    }
+    localChain = localChain.then(async () => {
+        try {
+            await Local.save(pid, data, blobs);
+            store.set('mjv_lastLocalProject', pid);
+            localChannel?.postMessage({ pid });
+            if (pid === localPid && !localPending) setLocalStatus('saved', 'Guardado en este navegador ✓');
+        } catch (e) {
+            console.error(e);
+            if (pid === localPid) localPending = true;
+            setLocalStatus('error', 'No se pudo guardar: exportá el ZIP');
+        }
+    });
+    return localChain;
+}
+
+async function openLocalProject(pid) {
+    await flushLocalSave();
+    if (localPending) { showMessage('El proyecto actual no se pudo guardar: exportá el ZIP antes de abrir otro', 5000); return false; }
+    localPaused = true;
+    try {
+        const rec = await Local.load(pid);
+        if (!rec) return false;
+        clearBlobs();
+        Object.assign(sceneImageBlobs, rec.blobs);
+        localPid = pid;
+        localStale = false;
+        store.set('mjv_lastLocalProject', pid);
+        applyProject(rec.data, 0);
+        dirtySinceExport = false;
+        setLocalStatus('saved', 'Guardado en este navegador ✓');
+        return true;
+    } catch (e) {
+        console.error(e);
+        showMessage('No se pudo abrir el proyecto guardado', 4000);
+        return false;
+    } finally { localPaused = false; }
+}
+
+// Deja el Studio con un proyecto vacío (el anterior sigue guardado en la lista)
+function startEmptyLocalProject(name) {
+    localPid = null;
+    localPending = false;
+    localStale = false;
+    clearTimeout(localTimer);
+    clearBlobs();
+    applyProject({ ...JSON.parse(JSON.stringify(window.ORIGINAL_APP_DATA)), name }, 0);
+    setLocalStatus('', '');
+}
+
+async function initLocalSave() {
+    if (!window.STUDIO_WEB || Cloud.isCloud() || !await Local.initLocal()) return;
+    document.body.classList.add('local');
+    navigator.storage?.persist?.().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushLocalSave(); });
+    try {
+        localChannel = new BroadcastChannel('mjv360studio');
+        localChannel.onmessage = (e) => {
+            if (e.data?.pid !== localPid) return;
+            localStale = true;
+            localPending = false;
+            clearTimeout(localTimer);
+            setLocalStatus('error', 'Abierto en otra pestaña: recargá para seguir acá');
+        };
+    } catch (e) {}
 }
 
 function normalizeProject(p) {
@@ -764,6 +870,33 @@ function populateSceneList() {
             deleteScene(idx);
         });
 
+        // Orden: se arrastra desde ⠿ o se escribe el número
+        const handle = document.createElement('span');
+        handle.className = 'scene-drag';
+        handle.textContent = '⠿';
+        handle.title = 'Arrastrá para cambiar el orden';
+        handle.addEventListener('click', e => e.stopPropagation());
+        handle.addEventListener('pointerdown', e => startSceneDrag(e, li, idx));
+        const num = document.createElement('input');
+        num.className = 'scene-number';
+        num.type = 'text';
+        num.inputMode = 'numeric';
+        num.value = idx + 1;
+        num.title = 'Escribí la posición nueva y Enter';
+        num.setAttribute('aria-label', `Posición de ${s.name || s.id}`);
+        num.addEventListener('click', e => e.stopPropagation());
+        num.addEventListener('focus', () => num.select());
+        num.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') num.blur();
+            if (e.key === 'Escape') { num.value = idx + 1; num.blur(); }
+        });
+        num.addEventListener('blur', () => {
+            const n = parseInt(num.value, 10);
+            num.value = idx + 1;
+            if (n >= 1) moveScene(s, n - 1);
+        });
+
         const nameContainer = document.createElement('div');
         nameContainer.className = 'scene-name-wrap';
 
@@ -857,12 +990,13 @@ function populateSceneList() {
         });
 
         if (readOnly) levelSelect.disabled = true;
-        if (!readOnly) li.appendChild(deleteBtn);
+        if (!readOnly) li.append(deleteBtn, handle, num);
         li.appendChild(nameContainer);
-        // sin planos cargados no hay nada para elegir
-        if (levelsList.length) li.appendChild(levelSelect);
+        // con un solo plano no hay nada para elegir
+        if (levelsList.length > 1) li.appendChild(levelSelect);
 
         li.addEventListener('mouseenter', () => {
+            if (draggingScene) return;
             if (window.showThumbnailForScene) window.showThumbnailForScene(s.id, li);
         });
         li.addEventListener('mouseleave', () => {
@@ -877,6 +1011,76 @@ function populateSceneList() {
 
         sceneListUl.appendChild(li);
     });
+}
+
+// ==========================================
+// ORDENAR ESCENAS
+// ==========================================
+let draggingScene = false;
+
+function moveScene(sceneObj, to) {
+    const from = projectData.scenes.indexOf(sceneObj);
+    to = Math.max(0, Math.min(to, projectData.scenes.length - 1));
+    if (from < 0 || from === to) return;
+    if (readOnly || transitioning || addingScenes) { populateSceneList(); return; }
+    closeSceneUndo();
+    window.hideThumbnail?.();
+    window.removeTempHotspot?.();
+    const before = [...projectData.scenes];
+    projectData.scenes.splice(from, 1);
+    projectData.scenes.splice(to, 0, sceneObj);
+    // Los vínculos guardan el número de escena: se actualizan para que sigan yendo al mismo lugar
+    const newIndex = before.map(s => projectData.scenes.indexOf(s));
+    projectData.scenes.forEach(s => (s.linkHotspots || []).forEach(h => {
+        if (newIndex[h.targetIndex] !== undefined) h.targetIndex = newIndex[h.targetIndex];
+    }));
+    currentSceneIndex = newIndex[currentSceneIndex] ?? 0;
+    updateBlueprintFromScene(projectData.scenes[currentSceneIndex], currentSceneIndex);
+    renderHotspots();
+    const scroll = sceneListEl.scrollTop;
+    populateSceneList();
+    sceneListEl.scrollTop = scroll;
+    saveToLocalStorage();
+}
+
+function startSceneDrag(e, li, idx) {
+    if (readOnly || draggingScene || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sceneObj = projectData.scenes[idx];
+    draggingScene = true;
+    window.hideThumbnail?.();
+    li.classList.add('dragging');
+    let y = e.clientY;
+    // Se corren las filas vecinas (no la arrastrada), así el dedo no pierde el elemento
+    const reorder = () => {
+        let sib;
+        while ((sib = li.nextElementSibling) && y > sib.getBoundingClientRect().top + sib.offsetHeight / 2 - li.offsetHeight / 2 + 1 && y > li.getBoundingClientRect().bottom) li.before(sib);
+        while ((sib = li.previousElementSibling) && y < li.getBoundingClientRect().top) li.after(sib);
+    };
+    const timer = setInterval(() => {
+        const r = sceneListEl.getBoundingClientRect();
+        if (y < r.top + 36) sceneListEl.scrollTop -= 10;
+        else if (y > r.bottom - 36) sceneListEl.scrollTop += 10;
+        else return;
+        reorder();
+    }, 16);
+    const move = ev => { if (ev.pointerId === e.pointerId) { y = ev.clientY; reorder(); } };
+    const finish = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        clearInterval(timer);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+        draggingScene = false;
+        li.classList.remove('dragging');
+        const to = [...sceneListUl.children].indexOf(li);
+        if (ev.type === 'pointerup' && to >= 0 && li.isConnected) moveScene(sceneObj, to);
+        else populateSceneList();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
 }
 
 // ==========================================
@@ -1994,7 +2198,8 @@ async function exportProjectAsZip() {
 let dirtySinceExport = false;
 // Versión web: avisar antes de cerrar si hay cambios sin exportar (no quedan guardados en el servidor)
 window.addEventListener('beforeunload', (e) => {
-    if (!window.STUDIO_WEB || Cloud.isCloud() || !dirtySinceExport) return;
+    if (!window.STUDIO_WEB || Cloud.isCloud()) return;
+    if (localOn() ? !localPending : !dirtySinceExport) return;   // ya está guardado en el navegador
     e.preventDefault();
     e.returnValue = '';
 });
@@ -2035,6 +2240,10 @@ async function loadProjectFromZip(file) {
 
         const newData = normalizeProject(loadedData);
         const previousData = projectData;
+        const previousBlobs = { ...sceneImageBlobs };
+        await flushLocalSave();
+        if (localOn() && localPending) throw new Error('El proyecto actual no se pudo guardar');
+        localPaused = true;
         projectData = newData;           // storeImage escribe en el assetMap del proyecto nuevo
         projectData.assetMap = {};
         clearBlobs();
@@ -2061,6 +2270,8 @@ async function loadProjectFromZip(file) {
             }
         } catch (e) {
             projectData = previousData;
+            clearBlobs();
+            Object.assign(sceneImageBlobs, previousBlobs);
             throw e;
         }
 
@@ -2068,6 +2279,8 @@ async function loadProjectFromZip(file) {
         statusEl.textContent = 'Inicializando visor...';
 
         if (Cloud.isCloud()) currentProjectId = Cloud.newProjectId();
+        localPid = null;   // un ZIP entra como proyecto nuevo: no pisa los guardados
+        localPaused = localStale = false;
         applyProject(projectData, 0);
         saveToLocalStorage();
         if (Cloud.isCloud()) { await Cloud.flushProjectSave(); Cloud.watchProject(currentProjectId, onRemoteProjectChange); }
@@ -2083,6 +2296,7 @@ async function loadProjectFromZip(file) {
 
     } catch(err) {
         console.error(err);
+        localPaused = false;
         showMessage(err && err.code ? uploadErrorText(err) : 'Error al cargar el ZIP', 4000);
         closeLoadProjectModal();
     }
@@ -2761,7 +2975,8 @@ async function renderProjectList() {
     if (!list) return;
     list.innerHTML = '<p class="pm-hint" style="text-align:center">Cargando proyectos...</p>';
     let items = [];
-    try { items = await Cloud.listProjects(); } catch (e) { list.innerHTML = '<p class="pm-hint">No se pudo leer la lista</p>'; return; }
+    const local = !Cloud.isCloud();
+    try { items = await (local ? Local : Cloud)[local ? 'list' : 'listProjects'](); } catch (e) { list.innerHTML = '<p class="pm-hint">No se pudo leer la lista</p>'; return; }
     if (!items.length) { list.innerHTML = '<p class="pm-hint" style="text-align:center">Todavía no hay proyectos guardados.</p>'; return; }
     const names = {};
     try {
@@ -2771,7 +2986,7 @@ async function renderProjectList() {
     list.innerHTML = '';
     items.forEach(it => {
         const row = document.createElement('div');
-        row.className = 'cloud-project-row' + (it.pid === currentProjectId ? ' current' : '');
+        row.className = 'cloud-project-row' + (it.pid === (local ? localPid : currentProjectId) ? ' current' : '');
         const info = document.createElement('div');
         info.className = 'cloud-project-info';
         const t = document.createElement('div'); t.className = 'cloud-project-name'; t.textContent = it.name || 'Sin nombre';
@@ -2779,20 +2994,25 @@ async function renderProjectList() {
         m.textContent = `${it.scenes} escena${it.scenes !== 1 ? 's' : ''} · ${fmtDate(it.updatedAt)}${names[it.updatedBy] ? ' · ' + names[it.updatedBy] : ''}`;
         info.append(t, m);
         row.appendChild(info);
-        if (!readOnly && Cloud.getMe()?.canEdit) {
+        if (!readOnly && (local || Cloud.getMe()?.canEdit)) {
             const del = document.createElement('div');
             del.className = 'cloud-project-del'; del.textContent = '×'; del.title = 'Eliminar proyecto';
             del.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                const yes = await uiAsk({ title: 'Eliminar proyecto', text: `Se elimina "${it.name}" para todo el equipo. No se puede deshacer.`, okLabel: 'Eliminar', danger: true });
+                const yes = await uiAsk({ title: 'Eliminar proyecto', text: local ? `Se elimina "${it.name}" de este navegador. No se puede deshacer.` : `Se elimina "${it.name}" para todo el equipo. No se puede deshacer.`, okLabel: 'Eliminar', danger: true });
                 if (!yes) return;
-                await Cloud.deleteProject(it.pid);
+                if (local) {
+                    if (it.pid === localPid) startEmptyLocalProject('Proyecto nuevo');
+                    await localChain;
+                    await Local.remove(it.pid);
+                } else await Cloud.deleteProject(it.pid);
                 renderProjectList();
             });
             row.appendChild(del);
         }
         row.addEventListener('click', async () => {
-            if (await openCloudProject(it.pid)) closeLoadProjectModal();
+            if (local && it.pid === localPid) return closeLoadProjectModal();
+            if (await (local ? openLocalProject(it.pid) : openCloudProject(it.pid))) closeLoadProjectModal();
         });
         list.appendChild(row);
     });
@@ -2908,8 +3128,7 @@ async function init() {
     } else {
         if (!window.APP_DATA) { showMessage('Error: data.js no encontrado.', 10000); return; }
         window.ORIGINAL_APP_DATA = JSON.parse(JSON.stringify(window.APP_DATA));
-        // En la web las imágenes viven solo en memoria: no se restaura un proyecto viejo
-        // sin sus imágenes; se trabaja cargando la carpeta o el ZIP exportado.
+        // En la web el último proyecto se recupera más abajo, con sus imágenes (initLocalSave)
         if (window.STUDIO_WEB || !loadFromLocalStorage()) projectData = JSON.parse(JSON.stringify(window.APP_DATA));
         normalizeProject(projectData);
     }
@@ -2975,7 +3194,9 @@ async function init() {
         }
     } else {
         setBlueprintProjectData(projectData);
-        loadScene(0);
+        await initLocalSave();
+        const last = localOn() && store.get('mjv_lastLocalProject');
+        if (!last || !await openLocalProject(last)) loadScene(0);
     }
     if (params.get('view') === '1') setPresentation(true);
     
@@ -3039,6 +3260,15 @@ async function init() {
             showMessage('Proyecto creado · añadí escenas desde la lista', 3000);
             return;
         }
+        if (localOn()) {
+            const name = await uiAsk({ title: 'Proyecto nuevo', text: 'El proyecto actual queda guardado en este navegador. Nombre del nuevo:', input: 'Proyecto nuevo', okLabel: 'Crear' });
+            if (name === null) return;
+            await flushLocalSave();
+            if (localPending) { showMessage('El proyecto actual no se pudo guardar: exportá el ZIP primero', 5000); return; }
+            startEmptyLocalProject(name.trim() || 'Proyecto nuevo');
+            showMessage('Proyecto creado', 2000);
+            return;
+        }
         if (await uiAsk({ title: 'Proyecto nuevo', text: 'Se perderán los cambios no exportados del proyecto actual.', okLabel: 'Crear', danger: true })) {
             clearBlobs();
             applyProject(JSON.parse(JSON.stringify(window.ORIGINAL_APP_DATA)), 0);
@@ -3051,6 +3281,7 @@ async function init() {
     document.getElementById('loadProjectBtn')?.addEventListener('click', () => {
         openLoadProjectModal();
         if (Cloud.isCloud()) renderProjectList();
+        else if (localOn()) flushLocalSave().then(renderProjectList);
     });
     document.getElementById('loadProjectModalClose')?.addEventListener('click', closeLoadProjectModal);
     document.getElementById('loadProjectModal')?.addEventListener('click', (e) => {

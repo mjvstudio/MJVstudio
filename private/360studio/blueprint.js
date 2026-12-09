@@ -216,13 +216,14 @@ export function initBlueprintDraggable() {
         y = Math.max(0, Math.min(1, y));
         return { x, y };
     };
-    blueprintDot.addEventListener('mousedown', (e) => {
+    blueprintDot.style.touchAction = 'none';   // también se arrastra con el dedo
+    blueprintDot.addEventListener('pointerdown', (e) => {
         if (isRO()) return;
         e.preventDefault();
         e.stopPropagation();
         isDraggingBlueprintDot = true;
     });
-    window.addEventListener('mousemove', (e) => {
+    window.addEventListener('pointermove', (e) => {
         if (!isDraggingBlueprintDot) return;
         const { x, y } = getPos(e);
         updateBlueprintDotPosition(x, y);
@@ -231,11 +232,11 @@ export function initBlueprintDraggable() {
         sceneData.planPosition = { x, y };
         savedPlanPosition = { x, y };
     });
-    window.addEventListener('mouseup', () => {
+    ['pointerup', 'pointercancel'].forEach(type => window.addEventListener(type, () => {
         // Guardar una sola vez al soltar (antes guardaba en cada movimiento del mouse)
         if (isDraggingBlueprintDot) saveToLocalStorage();
         isDraggingBlueprintDot = false;
-    });
+    }));
 
     // Recalcular posiciones cuando el contenedor cambie de tamaño
     const resizeObserver = new ResizeObserver(() => {
