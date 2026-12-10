@@ -549,3 +549,50 @@ html:lang(zh) .pp-badge { letter-spacing: 0.04em; }
 .lz-split-small { font-family: 'titulos', sans-serif !important; }
 .lz-split-mut { fill: var(--pp-muted); }
 .lz-split-ink { fill: var(--pp-ink); }
+
+/* Solicitud del cliente sin desplazamiento: texto y ubicación a la izquierda, programa a la derecha.
+   Las dos columnas empiezan y terminan a la misma altura (el mapa crece para emparejar). */
+@media (orientation: landscape) and (min-width: 901px) {
+    .swiper-slide main.pg-intro.lz-intro { align-content: center; align-items: stretch !important; overflow: hidden; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .lz-intro .lz-intro-left { display: flex; flex-direction: column; height: auto !important; max-height: none; overflow: visible; align-self: stretch !important; }
+    .lz-intro .lz-map-left { flex: 1 1 auto; height: auto !important; min-height: 140px; margin: 14px 0 0 !important; }
+    .lz-intro .lz-map-left .lz-map { min-height: 120px; }
+    .lz-intro .lz-prog-fig { display: block !important; align-self: stretch !important; height: auto !important; }
+    .lz-prog-right { margin: 0; max-width: none; }
+    .lz-prog-right .lz-prog { font-size: clamp(0.76rem, 0.82vw, 0.9rem); }
+    .lz-intro .lz-intro-title { margin-bottom: 10px; }
+}
+.lz-map-left .pp-kicker { margin: 0 0 6px !important; }
+@media (orientation: landscape) and (min-width: 901px) {
+    .lz-intro .lz-prog-fig { display: flex !important; flex-direction: column; }
+    .lz-prog-right { flex: 1 1 auto; display: flex; flex-direction: column; }
+    .lz-prog-right .lz-prog { flex: 1 1 auto; height: 100%; }
+}
+@media (orientation: landscape) and (min-width: 901px) {
+    .lz-intro .lz-intro-left, .lz-intro .lz-prog-fig { padding-top: 0 !important; padding-bottom: 0 !important; }
+}
+
+/* Inversión: silueta de la casa (construcción) sobre la base (proyecto) */
+.lz-split-house { fill: #1f1f1f; }
+.lz-split-base { fill: #2bb34a; }
+.lz-split-acc { fill: #2bb34a; }
+.lz-split-inv { fill: #fff; }
+.lz-split-inv-mut { fill: rgba(255,255,255,0.7); }
+.lz-split-big { fill: #fff !important; font-size: 50px; }
+[data-theme="dark"] .lz-split-house { fill: #ececec; }
+[data-theme="dark"] .lz-split-inv, [data-theme="dark"] .lz-split-big { fill: #1f1f1f !important; }
+[data-theme="dark"] .lz-split-inv-mut { fill: rgba(0,0,0,0.6); }
+.lz-intro .lz-intro-title { max-width: 24ch; }
+.lz-split-svg { max-height: 32vh; }
+@media (orientation: landscape) and (min-width: 901px) { .lz-split .pp-note { font-size: 0.72rem !important; } }
+/* Cómo trabajamos e Inversión: sin desplazamiento vertical */
+@media (orientation: landscape) and (min-width: 901px) {
+    .pp-steps .pp-big { font-size: clamp(3.2rem, 9vh, 7rem) !important; line-height: 1 !important; }
+    .pp-steps .pp-step p { margin-bottom: 4px; }
+    .pp-princ p { font-size: clamp(0.8rem, 0.85vw, 0.92rem) !important; line-height: 1.5 !important; }
+}
+@media (orientation: landscape) and (min-width: 901px) and (max-height: 800px) {
+    .pp-princ { display: none !important; }
+    .lz-split-svg { max-height: 26vh; }
+    .lz-split .pp-note { display: none; }
+}

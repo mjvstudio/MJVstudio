@@ -56,6 +56,7 @@ function start(host) {
         const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); go(); } }, { rootMargin: '0px 110% 0px 110%' });
         io.observe(wrap);
         document.addEventListener('lz-model-near', go);
+        whenReady(() => setTimeout(go, 2500));   // y, por las dudas, igual se baja poco después de que la página terminó de cargar
     };
     whenNear(() => fetch(src, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
         if (!ok) return notAvailable();
