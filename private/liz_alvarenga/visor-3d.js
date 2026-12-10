@@ -49,7 +49,15 @@ function start(host) {
     if (!src) return notAvailable();
     // El modelo pesa: se empieza a bajar cuando el resto de la página ya cargó (fotos, planos), para no demorarla
     const whenReady = (fn) => { if (document.readyState === 'complete') setTimeout(fn, 300); else window.addEventListener('load', () => setTimeout(fn, 300)); };
-    whenReady(() => fetch(src, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
+    // Más liviano: el modelo (pesa) se baja recién cuando el visitante llega a la sección anterior o a esta
+    const whenNear = (fn) => {
+        let done = false; const go = () => { if (!done) { done = true; fn(); } };
+        if (!window.IntersectionObserver) return whenReady(go);
+        const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); go(); } }, { rootMargin: '0px 110% 0px 110%' });
+        io.observe(wrap);
+        document.addEventListener('lz-model-near', go);
+    };
+    whenNear(() => fetch(src, { method: 'HEAD' }).then((r) => r.ok, () => false).then((ok) => {
         if (!ok) return notAvailable();
         let renderer;
         try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }); }
@@ -58,11 +66,13 @@ function start(host) {
     }));
 
     function build(renderer) {
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.NeutralToneMapping;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.autoUpdate = false;   // la luz y la casa no se mueven: la sombra se calcula una vez
+        renderer.shadowMap.needsUpdate = true;
         renderer.localClippingEnabled = true;
         host.appendChild(renderer.domElement);
 
@@ -99,10 +109,11 @@ function start(host) {
             };
             m.needsUpdate = true;
         };
-        const setPlane = () => { plane.constant = cutOn ? ground + (top - ground) * (parseFloat(range.value) / 100) : 1e6; cutUniform.value = cutOn ? 1 : 0; need(); };
+        const setPlane = () => { plane.constant = cutOn ? ground + (top - ground) * (parseFloat(range.value) / 100) : 1e6; cutUniform.value = cutOn ? 1 : 0; renderer.shadowMap.needsUpdate = true; need(); };
 
         // Dibujo solo cuando algo cambia (ahorra batería)
-        let dirty = true;
+        let dirty = true, onScreen = true;
+        if (window.IntersectionObserver) new IntersectionObserver((en) => { onScreen = en[0].isIntersecting; if (onScreen) dirty = true; }, { threshold: 0.05 }).observe(wrap);
         const need = () => { dirty = true; };
         controls.addEventListener('change', need);
         const resize = () => {
@@ -125,6 +136,7 @@ function start(host) {
                 if (k >= 1) anim = null;
                 dirty = true;
             }
+            if (!onScreen || document.hidden) return;   // fuera de pantalla no se dibuja ni gira
             if (controls.update()) dirty = true;
             if (dirty && wrap.offsetParent !== null) { dirty = false; renderer.render(scene, camera); }
         };

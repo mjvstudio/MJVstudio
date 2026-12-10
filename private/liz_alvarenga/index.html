@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="../secciones.css">
     <link rel="stylesheet" href="../../dark-mode.css">
     <link rel="stylesheet" href="../../swiper-bundle.min.css"/>
-    <link rel="stylesheet" href="propuesta.css?v=19">
+    <link rel="stylesheet" href="propuesta.css?v=21">
     <!-- Solo en español: esta página no carga lang.js y fija el idioma -->
     <script>try{localStorage.setItem('mjv-lang','es');}catch(e){}</script>
     <script src="../../theme.js"></script>
@@ -309,25 +309,21 @@
                             <p class="pp-note">Validez de la propuesta: 10 días.</p>
                         </div>
                         <div class="pp-roi-box lz-build lz-split">
-                            <p class="pp-kicker">Cómo se reparte la inversión</p>
-                            <svg class="pp-svg lz-split-svg" viewBox="0 0 380 300" role="img" aria-label="La construcción es el 96 % de la inversión y el proyecto el 4 %, la base que la sostiene">
-                                <g class="lz-house">
-                                    <polygon points="30,112 120,40 210,112" fill="var(--pc-roof-l)" stroke="var(--pp-ink)" stroke-width="1.4"/>
-                                    <rect x="44" y="112" width="152" height="159" fill="var(--pc-wall)" stroke="var(--pp-ink)" stroke-width="1.4"/>
-                                    <rect x="64" y="140" width="38" height="34" fill="var(--pc-glass)" stroke="var(--pp-ink)" stroke-width="1"/>
-                                    <rect x="138" y="140" width="38" height="34" fill="var(--pc-glass)" stroke="var(--pp-ink)" stroke-width="1"/>
-                                    <rect x="104" y="207" width="32" height="64" fill="var(--pc-wood)" stroke="var(--pp-ink)" stroke-width="1"/>
-                                </g>
-                                <rect class="lz-base" x="24" y="271" width="192" height="11" fill="var(--pc-load)" stroke="var(--pp-ink)" stroke-width="1.2"/>
-                                <g stroke="var(--pp-muted)" stroke-width="0.9" fill="none"><polyline points="200,150 232,150"/><polyline points="216,276 232,276"/></g>
-                                <g font-family="'texto', sans-serif" fill="var(--pp-ink)">
-                                    <text x="238" y="140" font-size="12" fill="var(--pp-muted)">Construcción · 96 %</text>
-                                    <text x="238" y="160" font-size="15">≈ Gs. 393.500.000</text>
-                                    <text x="238" y="262" font-size="12" fill="var(--pc-load)">Proyecto · 4 %</text>
-                                    <text x="238" y="282" font-size="15">Gs. 16.500.000</text>
-                                </g>
+                            <h3 class="lz-split-title">Tu inversión, sobre una base firme</h3>
+                            <svg class="pp-svg lz-split-svg" viewBox="0 0 400 300" role="img" aria-label="La obra es el 96 % de la inversión y se apoya sobre el proyecto, que es el 4 %">
+                                <g transform="rotate(6 236 262)"><rect x="44" y="40" width="192" height="222" fill="none" stroke="var(--pp-muted)" stroke-width="1" stroke-dasharray="4 4" opacity="0.6"/></g>
+                                <text x="318" y="70" font-size="11" fill="var(--pp-muted)" font-style="italic" text-anchor="middle">sin una buena base,</text>
+                                <text x="318" y="84" font-size="11" fill="var(--pp-muted)" font-style="italic" text-anchor="middle">todo se tuerce</text>
+                                <rect x="44" y="40" width="192" height="222" class="lz-split-block"/>
+                                <text x="62" y="112" class="lz-split-big">96 %</text>
+                                <text x="64" y="140" font-size="12.5" class="lz-split-mut">Construcción</text>
+                                <text x="64" y="158" font-size="14" class="lz-split-ink">≈ Gs. 393.500.000</text>
+                                <rect x="44" y="262" width="192" height="10" fill="var(--pc-load)"/>
+                                <line x1="244" y1="267" x2="262" y2="267" stroke="var(--pc-load)" stroke-width="1.2"/>
+                                <text x="268" y="262" font-size="22" fill="var(--pc-load)" class="lz-split-small">4 %</text>
+                                <text x="268" y="280" font-size="12.5" class="lz-split-mut">Proyecto · Gs. 16.500.000</text>
                             </svg>
-                            <p class="lz-split-lead">El proyecto es apenas el 4 % de la inversión, pero es la base que sostiene todo lo demás: define qué se construye, cómo y cuánto cuesta.</p>
+                            <p class="lz-split-lead">El proyecto es apenas el 4 % de la inversión, y es lo que sostiene el otro 96 %.</p>
                             <p class="lz-total">Inversión total estimada: <strong>≈ Gs. 410.000.000</strong></p>
                             <p class="pp-note">Montos de construcción aproximados (unos Gs. 3.070.000 por m² sobre 128 m²). El presupuesto final de obra se define en el proyecto ejecutivo; la obra se paga por avance, contra certificados.</p>
                         </div>
@@ -349,7 +345,7 @@
     <script src="../../swiper-bundle.min.js"></script>
     <script src="../private.js"></script>
     <script src="../secciones.js"></script>
-    <script src="propuesta.js?v=12"></script>
-    <script type="module" src="visor-3d.js?v=2"></script>
+    <script src="propuesta.js?v=13"></script>
+    <script type="module" src="visor-3d.js?v=3"></script>
 </body>
 </html>

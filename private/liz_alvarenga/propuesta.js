@@ -115,6 +115,8 @@
         });
 
 
+        // Animaciones: solo se mueven mientras su sección está a la vista (ahorra trabajo al navegador)
+        var watchVis = function (el) { var v = { on: true }; if (window.IntersectionObserver) new IntersectionObserver(function (en) { v.on = en[0].isIntersecting; }).observe(el); return v; };
         /* Cómo trabajamos: los números 1-2-3-4 se llenan de abajo hacia arriba, uno después del otro, en bucle (12 s).
            Se mueve con JS para que funcione siempre, aunque el sistema tenga las animaciones reducidas */
         (function () {
@@ -124,7 +126,9 @@
             if (nums.some(function (n) { return !n; })) return;
             document.documentElement.classList.add('lz-js');
             var CYCLE = 12000, FILL = 0.2, GAP = 0.05, start = performance.now();
+            var vis = watchVis(steps);
             var tick = function (now) {
+                if (!vis.on || document.hidden) { requestAnimationFrame(tick); return; }
                 var t = ((now - start) % CYCLE) / CYCLE;
                 var reset = t > 0.97;
                 nums.forEach(function (el, i) {
@@ -154,7 +158,9 @@
             pcs.forEach(function (g) { g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center'; });
             var CYCLE = 14000, START = 400, STEP = 1600, MOVE = 900, start = performance.now(), shown = -1;
             var ease = function (x) { return 1 - Math.pow(1 - x, 3); };
+            var vis = watchVis(box);
             var tick = function (now) {
+                if (!vis.on || document.hidden) { requestAnimationFrame(tick); return; }
                 var t = (now - start) % CYCLE, fade = t > CYCLE - 900 ? Math.max(0, (CYCLE - t) / 900) : 1, cur = -1;
                 pcs.forEach(function (g, i) {
                     var k = Math.max(0, Math.min(1, (t - START - i * STEP) / MOVE)), e = ease(k), f = from[i];
@@ -198,9 +204,11 @@
                 }, 250);
             };
             var load = function () { if (!fr.getAttribute('src') && box.dataset.src) { fr.setAttribute('src', box.dataset.src); goScene(); trackOnce('360b', 'propuesta-360-pantalla'); } };
-            if (window.IntersectionObserver) new IntersectionObserver(function (en) { if (en[0].isIntersecting) load(); }, { threshold: 0.05 }).observe(box);
-            if (document.readyState === 'complete') setTimeout(load, 1500); else window.addEventListener('load', function () { setTimeout(load, 1500); });
-            if (sw) sw.on('slideChange', function () { var s = slideOf(); if (s && s.contains(box)) load(); });
+            if (window.IntersectionObserver) new IntersectionObserver(function (en) { if (en[0].isIntersecting) load(); }, { rootMargin: '0px 110% 0px 110%' }).observe(box);
+            if (sw) sw.on('slideChange', function () {   // se pide al llegar a la sección anterior, así ya está listo
+                var a = sw.slides[sw.activeIndex], n = sw.slides[sw.activeIndex + 1];
+                if ((a && a.contains(box)) || (n && n.contains(box))) load();
+            });
             box.addEventListener('wheel', function (e) { e.stopPropagation(); }, { passive: true });
         })();
 
@@ -226,6 +234,16 @@
             if (document.fonts && document.fonts.ready) document.fonts.ready.then(re);
             if (sw) sw.on('slideChangeTransitionEnd', re);
             setTimeout(align, 1000); setTimeout(align, 3000);
+        })();
+
+        /* Modelo 3D: se avisa al visor cuando el visitante llega a la Etapa 1, para que empiece a bajar el modelo */
+        (function () {
+            var m = document.getElementById('pg-model-wrap'); if (!m || !sw) return;
+            var check = function () {
+                var a = sw.slides[sw.activeIndex], n = sw.slides[sw.activeIndex + 1];
+                if ((a && a.contains(m)) || (n && n.contains(m))) document.dispatchEvent(new Event('lz-model-near'));
+            };
+            sw.on('slideChange', check); check();
         })();
 
         /* Configurador: qué opciones prueba el cliente */
