@@ -97,7 +97,7 @@
 #blueprintButtons {
     position: fixed;
     right: 20px;
-    bottom: 84px;
+    bottom: 108px;
     display: flex;
     flex-direction: row;
     gap: 12px;
@@ -110,7 +110,7 @@
 #blueprintAreaBtn {
     position: fixed;
     right: 140px;
-    bottom: 84px;
+    bottom: 108px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -138,7 +138,7 @@
 #blueprintAreaPanel {
     position: fixed;
     right: 20px;
-    bottom: 160px;
+    bottom: 184px;
     width: 300px;
     max-width: calc(100vw - 40px);
     z-index: 999;
@@ -374,7 +374,7 @@
 #blueprintEyeBtn {
     position: fixed;
     right: 80px;
-    bottom: 84px;
+    bottom: 108px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -414,7 +414,7 @@
 #blueprintEyePanel {
     position: fixed;
     right: 20px;
-    bottom: 160px;
+    bottom: 184px;
     width: 300px;
     max-width: calc(100vw - 40px);
     z-index: 999;
@@ -563,7 +563,7 @@
 #blueprintControls {
     position: fixed;
     right: 20px;
-    bottom: 160px;
+    bottom: 184px;
     width: 300px;
     max-width: calc(100vw - 40px);
     z-index: 999;
@@ -616,7 +616,7 @@
 #blueprintButtons {
     position: fixed;
     right: 20px;
-    bottom: 84px;
+    bottom: 108px;
     display: flex;
     flex-direction: row;
     gap: 12px;
@@ -644,4 +644,4 @@
     backdrop-filter: blur(8px);
     box-shadow: 0 6px 20px rgba(0,0,0,0.35);
     transition: transform 0.2s ease, background 0.2s ease;
-}
+}

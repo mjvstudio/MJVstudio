@@ -2257,7 +2257,7 @@ async function openDriveMode() {
         return;
     }
     note.textContent = Drive.driveMode() === 'google'
-        ? 'Entrás con tu cuenta de Google. Solo se leen los renders y datos de cada espacio; no se modifica nada en tu Drive.'
+        ? 'Entrás con tu cuenta de Google. Para traer renders solo se leen tus archivos; el Studio guarda únicamente en su propia carpeta de tu Drive.'
         : 'Se usa tu Google Drive conectado en Claude. Solo se bajan los renders y datos de cada espacio.';
     if (Drive.driveMode() === 'google' && !Drive.googleSignedIn()) { showGoogleSignIn(); return; }
     const df = projectData.driveFolder;
@@ -4152,16 +4152,9 @@ function setReadOnly(on) {
 async function init() {
     const cloud = await Cloud.initCloud();
     await Drive.initDrive();
-    if (Drive.driveReady()) {
-        const bar = document.getElementById('button-bar');
-        const btn = document.createElement('div');
-        btn.id = 'driveBtn';
-        btn.className = 'bar-btn';
-        btn.title = 'Cargar o actualizar desde Google Drive';
-        btn.innerHTML = '<span style="font-size:22px;line-height:1">☁️</span>';
-        btn.addEventListener('click', () => { if (!readOnly) openAddScenesAt('drive'); });
-        bar?.insertBefore(btn, bar.firstChild);
-    }
+    // Traer renders desde Drive: ahora vive dentro del menú Archivo
+    if (Drive.driveReady()) document.body.classList.add('gdrive-read');
+    document.getElementById('driveScenesBtn')?.addEventListener('click', () => { if (!readOnly) openAddScenesAt('drive'); });
     const params = new URLSearchParams(location.search);
 
     if (cloud) {
@@ -4433,7 +4426,7 @@ async function init() {
     fileBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         const open = !fileMenu.classList.contains('enabled');
-        if (open) closeAllPanels();
+        if (open) { closeAllPanels(); placeFileMenu(); }
         fileMenu.classList.toggle('enabled', open);
         fileBtn.classList.toggle('enabled', open);
     });
@@ -4443,6 +4436,8 @@ async function init() {
             fileMenu.classList.remove('enabled'); fileBtn?.classList.remove('enabled');
         }
     });
+    window.addEventListener('resize', () => { if (fileMenu?.classList.contains('enabled')) placeFileMenu(); });
+    initBarTips();
     window.addEventListener('resize', onWindowResize);
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && document.body.classList.contains('presentation')) setPresentation(false);
@@ -4477,3 +4472,67 @@ function loadInfoText(sceneId) {
 }
 
 init();
+
+
+// ==========================================
+// v1.5.1: MENÚ ARCHIVO EN FILA Y NOMBRES DE LOS BOTONES
+// ==========================================
+// El menú Archivo sale como una fila de botones cuadrados justo encima del botón Archivo
+function placeFileMenu() {
+    const btn = document.getElementById('fileBtn'), menu = document.getElementById('fileMenu');
+    if (!btn || !menu) return;
+    const r = btn.getBoundingClientRect();
+    const w = menu.offsetWidth || 0, max = innerWidth - 10 - w;
+    menu.style.left = Math.max(10, Math.min(r.left, max)) + 'px';
+    menu.style.bottom = (innerHeight - r.top + 40) + 'px';
+}
+
+// Nombre del botón: sube suave desde el botón con una línea fina, en vez del cartel negro del navegador
+const TIP_SEL = '.bar-btn, .file-item, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
+function initBarTips() {
+    const tip = document.createElement('div');
+    tip.id = 'barTip';
+    tip.innerHTML = '<span class="bt-line"></span><span class="bt-label"></span>';
+    document.body.appendChild(tip);
+    const label = tip.querySelector('.bt-label'), line = tip.querySelector('.bt-line');
+    let current = null, timer = 0;
+    const hide = () => { clearTimeout(timer); current = null; tip.classList.remove('show'); };
+    const show = (el) => {
+        const text = el.dataset.tip;
+        if (!text) return;
+        current = el;
+        label.textContent = text;
+        tip.classList.remove('show', 'down');
+        const r = el.getBoundingClientRect();
+        if (!r.width) return;
+        const down = r.top < 70;                 // sin lugar arriba: baja
+        tip.classList.toggle('down', down);
+        const cx = r.left + r.width / 2;
+        tip.style.left = cx + 'px';
+        tip.style.top = (down ? r.bottom + 7 : r.top - 7) + 'px';
+        // el texto se corre para no salir de la pantalla; la línea queda centrada en el botón
+        const lw = label.offsetWidth;
+        let shift = 0;
+        if (cx - lw / 2 < 8) shift = 8 - (cx - lw / 2);
+        if (cx + lw / 2 > innerWidth - 8) shift = (innerWidth - 8) - (cx + lw / 2);
+        label.style.setProperty('--shift', shift + 'px');
+        void tip.offsetWidth;
+        tip.classList.add('show');
+    };
+    document.addEventListener('pointerover', (e) => {
+        if (e.pointerType === 'touch') return;
+        const el = e.target.closest?.(TIP_SEL);
+        if (!el || el === current) return;
+        if (el.title) { el.dataset.tip = el.title; el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
+        hide();
+        current = el;
+        timer = setTimeout(() => { if (current === el && el.matches(':hover')) show(el); }, 180);
+    });
+    document.addEventListener('pointerout', (e) => {
+        if (!current) return;
+        if (!current.contains(e.relatedTarget)) hide();
+    });
+    document.addEventListener('pointerdown', hide, true);
+    window.addEventListener('blur', hide);
+    window.addEventListener('wheel', hide, { passive: true });
+}

@@ -312,7 +312,7 @@ body {
 #sceneList {
     position: absolute;
 
-    bottom: 148px;
+    bottom: 172px;
 
     right: -260px;
 
@@ -554,7 +554,7 @@ body {
 
     right: 20px;
 
-    bottom: 84px;
+    bottom: 108px;
 
     width: 48px;
 
@@ -656,7 +656,7 @@ body {
 
     right: 20px;
 
-    bottom: 150px;
+    bottom: 174px;
 
     width: 300px;
 
@@ -2331,7 +2331,7 @@ body {
 #addScenesBtn {
     position: fixed;
     right: 20px;
-    bottom: 84px;
+    bottom: 108px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -2968,7 +2968,7 @@ body.readonly #driveBtn, body.presentation #driveBtn { display: none !important;
 
 /* ---------- AÑADIR PLANOS ---------- */
 #planEmptyPanel {
-    display: none; position: fixed; right: 20px; bottom: 84px; width: 300px; max-width: calc(100vw - 40px); box-sizing: border-box;
+    display: none; position: fixed; right: 20px; bottom: 108px; width: 300px; max-width: calc(100vw - 40px); box-sizing: border-box;
     z-index: 30; padding: 20px; border-radius: 16px; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); color: #fff;
 }
 #planEmptyPanel.enabled { display: block; }
@@ -3081,7 +3081,7 @@ body.readonly #replacePlanBtn, body.presentation #replacePlanBtn { display: none
 #blueprintContainer.link-mode .bp-scene-dot { background: #fff; border-color: #b00000; }
 #blueprintContainer.link-mode .bp-scene-dot.linked { background: #00a050; border-color: #fff; }
 #blueprintLinkBtn {
-    position: fixed; right: 200px; bottom: 84px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+    position: fixed; right: 200px; bottom: 108px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
     border-radius: 12px; cursor: pointer; opacity: 0; visibility: hidden; z-index: 999999;
     background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); transition: opacity 0.2s, visibility 0.2s, transform 0.2s;
 }
@@ -3097,7 +3097,7 @@ body.viewer #exitPresentationBtn, body.viewer #studioVersion, body.viewer #cloud
 
 /* ---------- v1.1.1: +Plano y Actualizar junto a los botones del plano ---------- */
 #addPlanBtn, #replacePlanBtn {
-    display: flex !important; position: fixed; top: auto; bottom: 84px; width: 48px; height: 48px; padding: 0;
+    display: flex !important; position: fixed; top: auto; bottom: 108px; width: 48px; height: 48px; padding: 0;
     align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; z-index: 999999;
     background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); box-shadow: 0 6px 20px rgba(0,0,0,0.35);
     opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s, transform 0.2s;
@@ -3116,7 +3116,7 @@ body.readonly #addPlanBtn, body.presentation #addPlanBtn, body.readonly #replace
 
 /* ---------- v1.1.2: EDITAR ESPACIOS ---------- */
 #planEditHint {
-    position: fixed; right: 20px; bottom: 146px; width: 360px; max-width: calc(100vw - 40px); box-sizing: border-box; z-index: 999998;
+    position: fixed; right: 20px; bottom: 170px; width: 360px; max-width: calc(100vw - 40px); box-sizing: border-box; z-index: 999998;
     display: none; flex-direction: column; gap: 5px; padding: 12px 14px; border-radius: 14px;
     background: rgba(0,110,55,0.92); color: #fff; font-size: 12.5px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,0.35); pointer-events: none;
 }
@@ -3154,23 +3154,10 @@ body.presentation #planEditHint, body.readonly #planEditHint { display: none !im
 .set-card .set-hint { margin: 10px 0 0; }
 
 /* ---------- v1.3: MENÚ ARCHIVO, SEPARADORES, LOGO ---------- */
-#fileMenu {
-    position: fixed; left: 20px; bottom: 84px; z-index: 1000; display: flex; flex-direction: column; gap: 8px;
-    opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .18s, transform .18s, visibility .18s;
-}
-#fileMenu.enabled { opacity: 1; visibility: visible; transform: none; }
-#fileMenu .file-item {
-    display: flex; align-items: center; gap: 12px; min-width: 230px; padding: 10px 16px 10px 12px; border: 0; border-radius: 12px; cursor: pointer;
-    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.92)); color: #fff; font: 600 14px 'Segoe UI', sans-serif; text-align: left;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.35); transition: transform .15s, background .15s;
-}
-#fileMenu .file-item:hover { transform: translateX(3px); background: linear-gradient(135deg, rgba(235,0,0,1), rgba(160,0,0,0.98)); }
-#fileMenu .file-item img { width: 26px; height: 26px; }
 body.presentation #fileMenu, body.readonly #fileMenu { display: none !important; }
 .btn-separator { width: 2px; height: 34px; margin: 0 8px; border-radius: 2px; background: rgba(255,255,255,0.85); box-shadow: 0 0 0 1px rgba(0,0,0,0.25), 0 0 6px rgba(0,0,0,0.45); }
 #logo img { filter: drop-shadow(0 0 1px rgba(0,0,0,0.45)) drop-shadow(0 1px 3px rgba(0,0,0,0.3)); }
 body.presentation.fs #exitPresentationBtn { display: none !important; }
-@media (max-width: 600px) { #fileMenu { left: 10px; bottom: 130px; } }
 
 /* ---------- v1.3: REVISAR RECORRIDO ---------- */
 #reviewModal .rv-list { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -3237,8 +3224,6 @@ body.viewer #waBtn.on, body.presentation #waBtn.on { display: flex; }
 @media (max-width: 600px) { #variantBar { top: 88px; max-width: calc(100vw - 20px); } }
 
 /* ---------- v1.5: GOOGLE DRIVE ---------- */
-#fileMenu .drive-item { display: none; }
-body.gdrive #fileMenu .drive-item { display: flex; }
 #driveStatus:empty { display: none; }
 #driveStatus { margin-left: 6px; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.45); font-size: 12px; color: #9fe3b5; }
 #driveStatus[data-state="pending"] { color: #ffd27a; }
@@ -3249,3 +3234,62 @@ body.gdrive #fileMenu .drive-item { display: flex; }
 .dv-list li:hover { background: rgba(200,0,0,.35); }
 .dv-list li span { font-size: 12px; opacity: .7; }
 .dv-list li.dv-empty { cursor: default; font-size: 13px; opacity: .8; }
+
+/* ---------- v1.5.1: MENÚ ARCHIVO EN FILA + NOMBRES DE BOTONES ---------- */
+#fileMenu {
+    position: fixed; left: 20px; bottom: 108px; z-index: 999999; display: flex; flex-direction: row; gap: 12px;
+    opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s;
+}
+#fileMenu.enabled { opacity: 1; visibility: visible; }
+#fileMenu .file-item {
+    width: 48px; height: 48px; padding: 0; border: 0; border-radius: 12px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    opacity: 0; transform: translateY(10px) scale(.9);
+    transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.3,1.2), background .15s;
+}
+#fileMenu.enabled .file-item { opacity: 1; transform: none; }
+#fileMenu.enabled .file-item:nth-child(2) { transition-delay: .03s; }
+#fileMenu.enabled .file-item:nth-child(3) { transition-delay: .06s; }
+#fileMenu.enabled .file-item:nth-child(4) { transition-delay: .09s; }
+#fileMenu.enabled .file-item:nth-child(5) { transition-delay: .12s; }
+#fileMenu.enabled .file-item:nth-child(6) { transition-delay: .15s; }
+#fileMenu.enabled .file-item:nth-child(7) { transition-delay: .18s; }
+#fileMenu.enabled .file-item:hover { transform: scale(1.08); transition-delay: 0s; background: linear-gradient(135deg, rgba(240,0,0,1), rgba(160,0,0,0.98)); }
+#fileMenu .file-item svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#fileMenu .drive-item { display: none; }
+body.gdrive #fileMenu .drive-item { display: flex; }
+#fileMenu #driveScenesBtn { display: none; }
+body.gdrive-read #fileMenu #driveScenesBtn { display: flex; }
+@media (max-width: 600px) { #fileMenu { flex-wrap: wrap; max-width: calc(100vw - 20px); } }
+
+/* Nombre del botón: una línea fina que sube y el texto que aparece al final */
+#barTip {
+    position: fixed; left: 0; top: 0; z-index: 2000000; pointer-events: none;
+    display: flex; flex-direction: column-reverse; align-items: center; transform: translate(-50%, -100%);
+}
+#barTip.down { flex-direction: column; transform: translate(-50%, 0); }
+#barTip .bt-line {
+    position: relative; width: 1.5px; height: 16px; border-radius: 1px; background: #fff;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,0.25), 0 0 4px rgba(0,0,0,0.45);
+    transform: scaleY(0); transform-origin: bottom; transition: transform .16s ease-out;
+}
+#barTip .bt-line::after {
+    content: ''; position: absolute; left: 50%; bottom: -3px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 3px rgba(0,0,0,0.6);
+}
+#barTip.down .bt-line { transform-origin: top; }
+#barTip.down .bt-line::after { bottom: auto; top: -3px; }
+#barTip .bt-label {
+    --shift: 0px;
+    white-space: nowrap; padding: 4px 11px; border-radius: 999px;
+    color: #fff; font: 600 12px/1.3 'Segoe UI', system-ui, sans-serif; letter-spacing: .02em;
+    background: rgba(12,12,12,0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.18); text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    opacity: 0; transform: translate(var(--shift), 6px);
+    transition: opacity .18s ease .08s, transform .22s cubic-bezier(.2,.8,.3,1) .08s;
+}
+#barTip.down .bt-label { transform: translate(var(--shift), -6px); }
+#barTip.show .bt-line { transform: scaleY(1); }
+#barTip.show .bt-label { opacity: 1; transform: translate(var(--shift), 0); }
+@media (hover: none) { #barTip { display: none; } }

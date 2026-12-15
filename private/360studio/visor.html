@@ -12,11 +12,11 @@
     
     <script>
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.5.0';</script>
+        window.STUDIO_VERSION = '1.5.1';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.5.0">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.5.0">
-    <link rel="stylesheet" href="blueprint.css?v=1.5.0">
+    <link rel="stylesheet" href="styles.css?v=1.5.1">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.5.1">
+    <link rel="stylesheet" href="blueprint.css?v=1.5.1">
 </head>
 
 <body>
@@ -32,7 +32,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.5.0</div>
+    <div id="studioVersion">v1.5.1</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -49,12 +49,13 @@
 
     <!-- Menú Archivo -->
     <div id="fileMenu">
-        <button type="button" id="newProjectBtn" class="file-item"><img src="img/new.png" alt=""><span>Nuevo proyecto</span></button>
-        <button type="button" id="loadProjectBtn" class="file-item"><img src="img/zip.png" alt=""><span>Abrir proyecto</span></button>
-        <button type="button" id="saveChangesBtn" class="file-item"><img src="img/save.png" alt=""><span>Guardar copia (ZIP)</span></button>
-        <button type="button" id="driveSaveBtn" class="file-item drive-item"><img src="img/save.png" alt=""><span>Guardar en Google Drive</span></button>
-        <button type="button" id="driveOpenBtn" class="file-item drive-item"><img src="img/zip.png" alt=""><span>Abrir desde Google Drive</span></button>
-        <button type="button" id="publishBtn" class="file-item"><img src="img/link.png" alt=""><span>Link para el cliente</span></button>
+        <button type="button" id="newProjectBtn" class="file-item" data-tip="Nuevo proyecto" aria-label="Nuevo proyecto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></svg></button>
+        <button type="button" id="loadProjectBtn" class="file-item" data-tip="Abrir proyecto (ZIP)" aria-label="Abrir proyecto (ZIP)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a1 1 0 0 0 1 1h14l3-9H7l-3 9"/></svg></button>
+        <button type="button" id="saveChangesBtn" class="file-item" data-tip="Guardar copia (ZIP)" aria-label="Guardar copia (ZIP)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></button>
+        <button type="button" id="driveSaveBtn" class="file-item drive-item" data-tip="Guardar en Google Drive" aria-label="Guardar en Google Drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9"/><path d="M12 19v-7"/><path d="M9 14.5l3-3 3 3"/></svg></button>
+        <button type="button" id="driveOpenBtn" class="file-item drive-item" data-tip="Abrir desde Google Drive" aria-label="Abrir desde Google Drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9"/><path d="M12 11v8"/><path d="M9 16.5l3 3 3-3"/></svg></button>
+        <button type="button" id="driveScenesBtn" class="file-item drive-item" data-tip="Traer renders desde Google Drive" aria-label="Traer renders desde Google Drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16a4 4 0 0 1-.6-8A6 6 0 0 1 18 7a4.5 4.5 0 0 1-.5 9"/><rect x="8" y="13" width="9" height="7" rx="1"/><path d="M8 18.5l2.5-2.5 2 2 1.5-1.5 3 3"/></svg></button>
+        <button type="button" id="publishBtn" class="file-item" data-tip="Link para el cliente" aria-label="Link para el cliente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
     </div>
 
     <div id="button-bar">
@@ -81,13 +82,13 @@
         <div id="blueprintToggle" class="bar-btn" title="Mostrar plano">
             <img src="img/blueprint.png" alt="Plano">
         </div>
-        <div id="wireframeToggle" class="bar-btn" title="Mostrar cuadrícula esférica">
+        <div id="wireframeToggle" class="bar-btn" title="Cuadrícula esférica">
             <img src="img/wireframe.png" alt="Wireframe">
         </div>
-        <div id="yawLimitBtn" class="bar-btn" title="Vista de esta escena: vista inicial y límite de giro">
+        <div id="yawLimitBtn" class="bar-btn" title="Vista de la escena">
             <img src="img/yaw-limit.png" alt="Límite de giro">
         </div>
-        <div id="settingsBtn" class="bar-btn" title="Ajustes del recorrido (transiciones)">
+        <div id="settingsBtn" class="bar-btn" title="Ajustes del recorrido">
             <img src="img/config.png" alt="Ajustes">
         </div>
         <div id="gyroBtn" class="bar-btn" title="Mover la vista con el celular">
@@ -469,8 +470,8 @@
         <button type="button" id="planEmptyAddBtn" class="pm-btn pm-btn--primary">+ Añadir plano</button>
     </div>
     <!-- Botón flotante añadir plano — aparece cuando el plano está abierto -->
-    <div id="addPlanBtn" class="bar-btn blueprint-float-btn" title="Añadir otro plano (otro nivel)"><img src="img/plus.png" alt="Añadir plano"></div>
-    <div id="replacePlanBtn" class="bar-btn blueprint-float-btn" title="Actualizar este plano: se reemplaza la imagen y los puntos se reubican solos"><img src="img/restore.png" alt="Actualizar plano"></div>
+    <div id="addPlanBtn" class="bar-btn blueprint-float-btn" title="Añadir plano"><img src="img/plus.png" alt="Añadir plano"></div>
+    <div id="replacePlanBtn" class="bar-btn blueprint-float-btn" title="Actualizar plano"><img src="img/restore.png" alt="Actualizar plano"></div>
 
     <!-- PLANO Y SUS CONTROLES -->
     <div id="blueprintContainer">
@@ -520,7 +521,7 @@
         <span><b>Tocá</b> un punto para unirlo con el espacio donde estás (verde = unido). Tocalo de nuevo para separarlo.</span>
         <span>El ojo es el espacio donde estás: también se arrastra.</span>
     </div>
-    <div id="blueprintLinkBtn" class="bar-btn blueprint-float-btn" title="Editar espacios: mover los puntos y unirlos">
+    <div id="blueprintLinkBtn" class="bar-btn blueprint-float-btn" title="Editar espacios">
         <img src="img/link.png" alt="Unir espacios">
     </div>
     <div id="blueprintAreaBtn" class="bar-btn blueprint-float-btn" title="Área">
@@ -666,18 +667,18 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.5.0"></script>
+    <script src="google-config.js?v=1.5.1"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "./vendor/three.module.js",
-                "./script.js": "./script.js?v=1.5.0",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.5.0",
-                "./blueprint.js": "./blueprint.js?v=1.5.0",
-                "./cloud.js": "./cloud.js?v=1.5.0",
-                "./drive.js": "./drive.js?v=1.5.0",
-                "./local.js": "./local.js?v=1.5.0",
-                "./plan-align.js": "./plan-align.js?v=1.5.0"
+                "./script.js": "./script.js?v=1.5.1",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.5.1",
+                "./blueprint.js": "./blueprint.js?v=1.5.1",
+                "./cloud.js": "./cloud.js?v=1.5.1",
+                "./drive.js": "./drive.js?v=1.5.1",
+                "./local.js": "./local.js?v=1.5.1",
+                "./plan-align.js": "./plan-align.js?v=1.5.1"
             }
         }
     </script>
