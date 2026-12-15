@@ -494,6 +494,30 @@ function updateCameraRotation() {
     }
 }
 
+// ==========================================
+// GIRO AUTOMÁTICO (modo presentación y link del cliente)
+// ==========================================
+let lastUserInput = performance.now();
+let autoDir = -1;            // hacia la derecha
+let lastFrame = performance.now();
+const touchedNow = () => { lastUserInput = performance.now(); };
+['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, touchedNow, { passive: true, capture: true }));
+
+function autoRotateStep(now) {
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const s = projectData?.settings;
+    if (!s?.autoRotate || transitioning || isMouseDown || document.hidden || !scene?.background) return;
+    if (!document.body.classList.contains('presentation') && !window.STUDIO_VIEWER) return;   // al editar no molesta
+    if (now - lastUserInput < (s.autoRotateDelay ?? 4) * 1000) return;
+    const step = autoDir * ((s.autoRotateSpeed ?? 4) * Math.PI / 180) * dt;
+    const want = cameraYaw + step;
+    cameraYaw = want;
+    cameraPitch *= 1 - Math.min(1, dt * 0.8);    // vuelve despacio a mirar al frente
+    updateCameraRotation();
+    if (Math.abs(cameraYaw - want) > 1e-6) autoDir = -autoDir;   // llegó al borde del límite de giro: vuelve
+}
+
 function onMouseDown(e) {
     if (e.button !== 0) return;
     if (!cameraDragEnabled) return;
@@ -649,42 +673,54 @@ function loadScene(index, opts = {}) {
     updateSceneListActive(index);
     if (window.removeTempHotspot) window.removeTempHotspot();
 
-    const base = `project/${sceneData.id}/1/`;
     const msgTimer = setTimeout(() => showMessage(`Cargando ${sceneData.name || sceneData.id}...`, 0), 250);
 
-    return resolveFaceUrls(base).then(urls => new Promise(resolve => {
-        if (token !== sceneLoadToken) return resolve(false);
-        new THREE.CubeTextureLoader().load(urls,
-            (texture) => {
-                clearTimeout(msgTimer);
-                if (token !== sceneLoadToken) { texture.dispose(); return resolve(false); }
-                if (scene.background && scene.background.isTexture) scene.background.dispose();
-                scene.background = texture;
-                showMessage('');
-                applyInitialView(sceneData, opts.view);
-                loadInfoText(sceneData.id);
+    const texP = opts.texture ? Promise.resolve(opts.texture) : fetchSceneTexture(sceneData);
+    return texP.then(texture => {
+        clearTimeout(msgTimer);
+        if (!texture) {
+            if (token === sceneLoadToken) showMessage('Error al cargar la escena', 4000);
+            return false;
+        }
+        if (token !== sceneLoadToken) { if (!opts.texture) texture.dispose(); return false; }
+        if (scene.background && scene.background.isTexture) scene.background.dispose();
+        scene.background = texture;
+        showMessage('');
+        applyInitialView(sceneData, opts.view);
+        loadInfoText(sceneData.id);
 
-                updateBlueprintFromScene(sceneData);
-                if (blueprintContainer?.classList.contains('enabled')) {
-                    preloadBlueprintImage().catch(err => console.warn('Error loading blueprint image', err));
-                }
+        updateBlueprintFromScene(sceneData);
+        if (blueprintContainer?.classList.contains('enabled')) {
+            preloadBlueprintImage().catch(err => console.warn('Error loading blueprint image', err));
+        }
 
-                renderHotspots();
-                updateHotspotPositions();
-                document.querySelectorAll('.dx-label').forEach(el => el.remove());
-                updateDirectrices();
-                updateCommentDisplay(index);
-                resolve(true);
-            },
-            undefined,
-            (err) => {
-                clearTimeout(msgTimer);
-                console.error(err);
-                if (token === sceneLoadToken) showMessage('Error al cargar la escena', 4000);
-                resolve(false);
-            }
-        );
+        renderHotspots();
+        updateHotspotPositions();
+        document.querySelectorAll('.dx-label').forEach(el => el.remove());
+        updateDirectrices();
+        updateCommentDisplay(index);
+        prefetchNeighbors(sceneData);
+        return true;
+    });
+}
+
+// Carga las 6 caras de una escena (sin mostrarla). null si falla.
+function fetchSceneTexture(sceneData) {
+    return resolveFaceUrls(`project/${sceneData.id}/1/`).then(urls => new Promise(res => {
+        new THREE.CubeTextureLoader().load(urls, t => res(t), undefined, (err) => { console.error(err); res(null); });
     }));
+}
+
+// Deja en la memoria del navegador las imágenes de los espacios vinculados,
+// así al tocar un vínculo el paso es inmediato (sobre todo en el link del cliente)
+const prefetched = new Set();
+function prefetchNeighbors(sceneData) {
+    const ids = new Set((sceneData.linkHotspots || []).map(h => projectData.scenes[h.targetIndex]?.id).filter(Boolean));
+    ids.forEach(id => {
+        if (prefetched.has(id)) return;
+        prefetched.add(id);
+        resolveFaceUrls(`project/${id}/1/`).then(urls => urls.forEach(u => { const i = new Image(); i.src = u; })).catch(() => {});
+    });
 }
 
 // ==========================================
@@ -755,41 +791,48 @@ async function navigateToScene(index, from = null) {
     transitioning = true;
     document.body.classList.add('transitioning');
     const startFov = camera.fov;
+    const target = projectData.scenes[index];
     try {
-        // 1) Acercarse al hotspot (girar la cámara hacia él y cerrar el FOV)
+        // La imagen nueva se carga mientras la cámara gira: no queda la pantalla congelada esperando
+        const texP = fetchSceneTexture(target);
+        // 1) Girar hacia el vínculo mirando al frente (sin bajar al piso) y empezar a avanzar
         if (mode === 'zoom' && from) {
             const y0 = cameraYaw, p0 = cameraPitch;
-            const targetYaw = from.yaw + Math.PI;           // la cámara mira hacia -Z
-            const dy = shortestAngle(y0, targetYaw);
-            const dp = from.pitch - p0;
-            await tween(dur * 0.45, t => {
+            const dy = shortestAngle(y0, from.yaw + Math.PI);   // la cámara mira hacia -Z
+            const turn = Math.min(1, Math.abs(dy) / Math.PI);    // más giro, un poco más de tiempo
+            await tween(dur * (0.3 + 0.25 * turn), t => {
                 cameraYaw = y0 + dy * t;
-                cameraPitch = p0 + dp * t;
-                camera.fov = startFov - (startFov * 0.45) * t;
+                cameraPitch = p0 * (1 - t);
+                camera.fov = startFov * (1 - 0.12 * t);
                 camera.updateProjectionMatrix();
                 updateCameraRotation();
             });
         }
-        // 2) Congelar el frame actual y cargar la escena nueva por debajo
+        const texture = await texP;
+        if (!texture) { showMessage('Error al cargar la escena', 4000); camera.fov = startFov; camera.updateProjectionMatrix(); return; }
+        // 2) Congelar el frame actual y poner la escena nueva por debajo
         snapshotToOverlay();
-        const ok = await loadScene(index, { view });
-        if (!ok) return;
-        // 3) Fundido (y en modo zoom, la escena nueva "llega" desde más cerca)
-        const fadeMs = mode === 'zoom' ? dur * 0.55 : dur;
+        const ok = await loadScene(index, { view, texture });
+        if (!ok) { texture.dispose(); return; }
+        // 3) Fundido. En "acercarse": la imagen vieja sigue avanzando y la nueva llega desde un poco más
+        //    atrás hasta su lugar, así todo el movimiento es hacia adelante
+        const fadeMs = mode === 'zoom' ? dur * 0.7 : dur;
         const endFov = camera.fov;
-        if (mode === 'zoom') { camera.fov = endFov * 0.8; camera.updateProjectionMatrix(); }
         const c = transitionCanvas;
+        if (mode === 'zoom') { camera.fov = Math.min(FOV_MAX + 15, endFov * 1.18); camera.updateProjectionMatrix(); }
         void c.offsetWidth;
-        c.style.transition = `opacity ${fadeMs}ms ease, transform ${fadeMs}ms ease, filter ${fadeMs}ms ease`;
+        c.style.transition = `opacity ${fadeMs}ms ease-in-out, transform ${fadeMs}ms ease-out`;
         c.style.opacity = '0';
-        if (mode === 'zoom') { c.style.transform = 'scale(1.25)'; c.style.filter = 'blur(6px)'; }
+        if (mode === 'zoom') c.style.transform = 'scale(1.35)';
+        const fov0 = camera.fov;
         await tween(fadeMs, t => {
-            if (mode === 'zoom') { camera.fov = endFov * (0.8 + 0.2 * t); camera.updateProjectionMatrix(); }
+            if (mode === 'zoom') { camera.fov = fov0 + (endFov - fov0) * t; camera.updateProjectionMatrix(); }
         });
     } finally {
         transitionCanvas.style.display = 'none';
         document.body.classList.remove('transitioning');
         transitioning = false;
+        touchedNow();   // al llegar, se espera antes de girar solo
     }
 }
 window.loadScene = (i) => navigateToScene(i);
@@ -799,6 +842,7 @@ window.navigateToScene = navigateToScene;
 // BLOQUE 7: PANELES LATERALES Y EDICIÓN DE NOMBRES
 // ==========================================
 function closeAllPanels() {
+    window.hidePlanPreview?.();
     sceneListEl.classList.remove('enabled');
     sceneListToggle.classList.remove('enabled');
     document.getElementById('addScenesBtn')?.classList.remove('enabled');
@@ -3068,8 +3112,9 @@ function onWindowResize() {
     renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
-function animate() {
+function animate(now = performance.now()) {
     requestAnimationFrame(animate);
+    autoRotateStep(now);
     renderer.render(scene, camera);
     if (window.updateHotspotPositions) window.updateHotspotPositions();
     updateDirectrices();
@@ -3328,6 +3373,11 @@ function syncSettingsPanel() {
     if (t) t.value = s.transition || 'zoom';
     if (d) d.value = s.transitionMs || 900;
     if (dv) dv.textContent = `${((s.transitionMs || 900) / 1000).toFixed(1)} s`;
+    document.getElementById('setAutoRotate')?.classList.toggle('active', !!s.autoRotate);
+    document.getElementById('autoRotateOpts')?.classList.toggle('off', !s.autoRotate);
+    const sp = document.getElementById('setAutoRotateSpeed'), dl = document.getElementById('setAutoRotateDelay');
+    if (sp) { sp.value = s.autoRotateSpeed ?? 4; document.getElementById('setAutoRotateSpeedVal').textContent = `${sp.value}°/s`; }
+    if (dl) { dl.value = s.autoRotateDelay ?? 4; document.getElementById('setAutoRotateDelayVal').textContent = `${dl.value} s`; }
 }
 function initSettingsPanel() {
     const btn = document.getElementById('settingsBtn');
@@ -3342,6 +3392,21 @@ function initSettingsPanel() {
     });
     document.getElementById('settingsPanelClose')?.addEventListener('click', () => {
         panel.classList.remove('enabled'); btn?.classList.remove('enabled');
+    });
+    document.getElementById('setAutoRotate')?.addEventListener('click', () => {
+        projectData.settings.autoRotate = !projectData.settings.autoRotate;
+        saveToLocalStorage();
+        syncSettingsPanel();
+    });
+    document.getElementById('setAutoRotateSpeed')?.addEventListener('input', (e) => {
+        projectData.settings.autoRotateSpeed = parseInt(e.target.value, 10);
+        saveToLocalStorage();
+        syncSettingsPanel();
+    });
+    document.getElementById('setAutoRotateDelay')?.addEventListener('input', (e) => {
+        projectData.settings.autoRotateDelay = parseInt(e.target.value, 10);
+        saveToLocalStorage();
+        syncSettingsPanel();
     });
     document.getElementById('setTransition')?.addEventListener('change', (e) => {
         projectData.settings.transition = e.target.value;
@@ -3545,6 +3610,33 @@ async function init() {
         thumbDiv.style.left = `${Math.max(8, rect.left - 170)}px`;
         thumbDiv.style.top = `${Math.min(rect.top + rect.height / 2, window.innerHeight - 110)}px`;
     };
+    // Vista previa al pasar el mouse por un punto del plano
+    window.showPlanPreview = (sceneObj, dot) => {
+        window.hidePlanPreview();
+        const card = document.createElement('div');
+        card.id = 'planPreview';
+        const img = document.createElement('img');
+        const base = `project/${sceneObj.id}/1/front.`;
+        const exts = ['jpg', 'png', 'jpeg', 'webp'];
+        const known = exts.find(e => hasImage(base + e));
+        if (known) img.src = resolveUrl(base + known);
+        else {
+            const tryNext = (i) => { if (i >= exts.length) return; img.onerror = () => tryNext(i + 1); img.src = SERVER_BASE + base + exts[i]; };
+            tryNext(0);
+        }
+        const name = document.createElement('div');
+        name.textContent = sceneObj.name || sceneObj.id;
+        card.append(img, name);
+        document.body.appendChild(card);
+        // a la izquierda del punto (el plano está sobre la derecha de la pantalla)
+        const r = dot.getBoundingClientRect();
+        const w = 240, h = card.offsetHeight || 190;
+        let left = r.left - w - 14;
+        if (left < 8) left = Math.min(window.innerWidth - w - 8, r.right + 14);
+        card.style.left = `${left}px`;
+        card.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.top + r.height / 2 - h / 2))}px`;
+    };
+    window.hidePlanPreview = () => document.getElementById('planPreview')?.remove();
     window.hideThumbnail = () => {
         if (window._currentThumbnailHover) {
             window._currentThumbnailHover.remove();

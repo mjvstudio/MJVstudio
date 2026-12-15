@@ -286,6 +286,7 @@ function renderPlanScenes() {
     const layer = document.getElementById('blueprintScenes');
     if (!layer) return;
     layer.innerHTML = '';
+    window.hidePlanPreview?.();
     if (!blueprintImageLoaded || !blueprintImage.complete) return;
     const L = getCurrentLevel();
     const editing = !isRO() && !document.body.classList.contains('presentation');
@@ -340,9 +341,12 @@ function renderPlanScenes() {
         d.style.top = `${p.y}px`;
         d.addEventListener('mousedown', e => e.stopPropagation());
         d.addEventListener('click', e => e.stopPropagation());
+        d.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !d.classList.contains('dragging')) window.showPlanPreview?.(s, d); });
+        d.addEventListener('pointerleave', () => window.hidePlanPreview?.());
         d.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
             if (e.pointerType === 'mouse' && e.button !== 0) return;
+            window.hidePlanPreview?.();
             if (!linkMode || isRO()) { window.goToSceneFromPlan?.(i); return; }
             // Editar espacios: arrastrar = mover el punto · tocar = unir o separar
             e.preventDefault();

@@ -3126,3 +3126,18 @@ body.readonly #addPlanBtn, body.presentation #addPlanBtn, body.readonly #replace
 .bp-scene-dot.dragging { cursor: grabbing; transform: scale(1.35); z-index: 5; }
 body.presentation #planEditHint, body.readonly #planEditHint { display: none !important; }
 @media (max-width: 600px) { #planEditHint { bottom: 176px; right: 10px; max-width: calc(100vw - 20px); } }
+
+/* ---------- v1.2: GIRO AUTOMÁTICO ---------- */
+#autoRotateOpts.off { opacity: 0.4; pointer-events: none; }
+#settingsPanel .set-hint { margin: 8px 0 0; font-size: 11.5px; line-height: 1.4; color: rgba(255,255,255,0.65); }
+#settingsPanel { max-height: calc(100vh - 120px); overflow-y: auto; }
+
+/* ---------- v1.2: VISTA PREVIA EN EL PLANO ---------- */
+#planPreview {
+    position: fixed; z-index: 1000001; width: 240px; border-radius: 14px; overflow: hidden; pointer-events: none;
+    background: rgba(0,0,0,0.85); box-shadow: 0 8px 28px rgba(0,0,0,0.45); animation: ppIn .15s ease-out;
+}
+#planPreview img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #222; }
+#planPreview div { padding: 8px 12px; color: #fff; font: 600 13px 'Segoe UI', sans-serif; line-height: 1.3; }
+@keyframes ppIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.bp-scene-dot span { display: none; }
