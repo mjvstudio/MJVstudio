@@ -3047,3 +3047,16 @@ body.local #cloudProjectsSection { display: block; }
 #yawLimitClear:hover { background: rgba(200,0,0,0.85); }
 body.presentation #yawLimitPanel, body.readonly #yawLimitPanel, body.readonly #yawLimitBtn { display: none !important; }
 @media (max-width: 600px) { #yawLimitPanel { bottom: 176px; right: 10px; max-width: calc(100vw - 20px); } }
+
+/* ---------- v1.0.3: ACTUALIZAR PLANO ---------- */
+#replacePlanBtn {
+    display: none; position: fixed; right: 118px; top: 112px; z-index: 40; border: 0; border-radius: 12px; padding: 11px 14px;
+    background: rgba(0,0,0,0.7); color: #fff; font: bold 13px inherit; font-family: inherit; cursor: pointer;
+}
+#replacePlanBtn:hover { background: rgba(200,0,0,0.9); }
+#replacePlanBtn.enabled { display: block; }
+body.readonly #replacePlanBtn, body.presentation #replacePlanBtn { display: none !important; }
+.plan-replace .pr-canvas-wrap { display: flex; justify-content: center; background: #fff; border-radius: 10px; overflow: hidden; }
+.plan-replace canvas { display: block; max-width: 100%; height: auto; }
+.plan-replace .pr-opt { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; font-size: 13px; color: rgba(255,255,255,0.85); cursor: pointer; }
+@media (max-width: 600px) { #replacePlanBtn { right: 112px; } }

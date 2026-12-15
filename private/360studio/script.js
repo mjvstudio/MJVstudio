@@ -23,6 +23,7 @@ import {
 import * as Cloud from './cloud.js';
 import * as Drive from './drive.js';
 import * as Local from './local.js';
+import { alignPlans } from './plan-align.js';
 
 // ==========================================
 // BLOQUE 1: CONFIGURACIÓN DE LA ESFERA ALÁMBRICA
@@ -803,6 +804,7 @@ function closeAllPanels() {
     if (blueprintToggle) blueprintToggle.classList.remove('enabled');
     document.getElementById('planEmptyPanel')?.classList.remove('enabled');
     document.getElementById('addPlanBtn')?.classList.remove('enabled');
+    document.getElementById('replacePlanBtn')?.classList.remove('enabled');
     infoTextContainer.classList.remove('enabled');
     infoGeneralBtn?.classList.remove('enabled');
     document.getElementById('addInfoBtn')?.classList.remove('enabled');
@@ -846,6 +848,7 @@ function toggleBlueprint() {
             if (blueprintEyeBtn) blueprintEyeBtn.classList.add('enabled');
             if (blueprintAreaBtn) blueprintAreaBtn.classList.add('enabled');
             document.getElementById('addPlanBtn')?.classList.add('enabled');
+            document.getElementById('replacePlanBtn')?.classList.add('enabled');
         };
         preloadBlueprintImage().then(() => { open(); updateBlueprintRotation(); })
             .catch(() => showMessage(projectData.levels?.length ? 'No se pudo cargar el plano' : 'Este proyecto todavía no tiene planos', 3000));
@@ -1863,6 +1866,138 @@ window.addLevelFiles = async (files) => {
         showMessage(`${n} plano${n !== 1 ? 's' : ''} añadido${n !== 1 ? 's' : ''} ✓ — asignalo a cada escena desde la lista`, 4000);
     } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); }
 };
+
+// ==========================================
+// ACTUALIZAR UN PLANO (reemplazar la imagen y reubicar los puntos solos)
+// ==========================================
+const loadImg = (src) => new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error('No se pudo leer la imagen'));
+    i.src = src;
+});
+
+// Todo lo que está dibujado sobre el plano L, como referencias a {x, y} que se pueden mover
+function planPoints(L) {
+    const pts = [];
+    projectData.scenes.forEach(s => {
+        if ((s.level ?? 0) !== L) return;
+        if (s.planPosition) pts.push({ obj: s.planPosition, kind: 'scene', name: s.name || s.id });
+        (s.areas || []).forEach(a => (a.points || []).forEach(p => pts.push({ obj: p, kind: 'area' })));
+    });
+    (projectData.levelMarkers?.[L] || []).forEach(p => pts.push({ obj: p, kind: 'marker' }));
+    return pts;
+}
+
+async function replaceLevelFile(file) {
+    const s = projectData.scenes[currentSceneIndex];
+    const L = s ? (s.level ?? 0) : 0;
+    const oldName = projectData.levels?.[L];
+    if (!oldName || readOnly) return;
+    showMessage('Ubicando los puntos en el plano nuevo...', 0);
+    let oldImg, newImg, fit = null;
+    const newUrl = URL.createObjectURL(file);
+    try {
+        [oldImg, newImg] = await Promise.all([loadImg(resolveUrl(`project/niveles/${oldName}`)), loadImg(newUrl)]);
+        try { fit = await alignPlans(oldImg, newImg); } catch (e) { console.warn(e); }
+    } catch (e) {
+        URL.revokeObjectURL(newUrl);
+        showMessage('No se pudo leer el plano', 4000);
+        return;
+    }
+    showMessage('');
+    const pts = planPoints(L);
+    const good = !!fit && fit.score >= 2;
+    const identity = p => ({ x: p.x, y: p.y });
+    const choice = await previewPlanReplace({ newImg, pts, fit, good, identity, oldName });
+    URL.revokeObjectURL(newUrl);
+    if (!choice) return;
+    const map = choice === 'fit' ? fit.map : identity;
+    pts.forEach(({ obj }) => {
+        const q = map(obj);
+        obj.x = Math.max(0, Math.min(1, q.x));
+        obj.y = Math.max(0, Math.min(1, q.y));
+    });
+    // la imagen nueva toma el lugar de la vieja (mismo nivel, mismas escenas asignadas)
+    let name = file.name.replace(/\s+/g, '_');
+    if (name.toLowerCase() !== oldName.toLowerCase() && projectData.levels.some(l => l.toLowerCase() === name.toLowerCase())) {
+        name = name.replace(/(\.[^.]+)?$/, `_${Date.now().toString(36)}$1`);
+    }
+    try {
+        const path = await storeImage(`project/niveles/${name}`, file, { keepPng: true });
+        const finalName = path.split('/').pop();
+        if (finalName !== oldName) {
+            delete sceneImageBlobs[`project/niveles/${oldName}`];
+            if (projectData.assetMap) delete projectData.assetMap[`project/niveles/${oldName}`];
+        }
+        projectData.levels[L] = finalName;
+    } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); return; }
+    saveToLocalStorage();
+    populateSceneList();
+    updateBlueprintFromScene(projectData.scenes[currentSceneIndex]);
+    preloadBlueprintImage().catch(() => {});
+    showMessage(choice === 'fit' ? 'Plano actualizado: los puntos se reubicaron solos ✓' : 'Plano actualizado ✓', 3500);
+}
+
+// Vista previa: el plano nuevo con los puntos donde van a quedar
+function previewPlanReplace({ newImg, pts, fit, good, identity, oldName }) {
+    return new Promise(resolve => {
+        const wrap = document.createElement('div');
+        wrap.className = 'pm-modal open ui-ask plan-replace';
+        wrap.innerHTML = `<div class="pm-modal-box" style="max-width:560px">
+            <div class="pm-modal-header"><span>Actualizar plano</span><div class="pm-modal-close">&times;</div></div>
+            <div class="pm-modal-body">
+                <p class="pm-hint pr-msg" style="margin:0 0 10px"></p>
+                <div class="pr-canvas-wrap"><canvas></canvas></div>
+                <label class="pr-opt"><input type="checkbox"> Dejar los puntos en la misma proporción (sin reubicar)</label>
+                <div class="pm-actions">
+                    <div class="pm-btn pm-btn--primary pr-ok">Reemplazar plano</div>
+                    <div class="pm-btn pm-btn--secondary pr-cancel">Cancelar</div>
+                </div>
+            </div></div>`;
+        const msg = wrap.querySelector('.pr-msg');
+        const chk = wrap.querySelector('.pr-opt input');
+        const canvas = wrap.querySelector('canvas');
+        const k = Math.min(520 / newImg.naturalWidth, (window.innerHeight * 0.55) / newImg.naturalHeight, 1);
+        canvas.width = Math.round(newImg.naturalWidth * k);
+        canvas.height = Math.round(newImg.naturalHeight * k);
+        const draw = () => {
+            const map = chk.checked ? identity : fit.map;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(newImg, 0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(255,255,255,0.25)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            const P = p => { const q = map(p); return [q.x * canvas.width, q.y * canvas.height]; };
+            pts.forEach(({ obj, kind }) => {
+                const [x, y] = P(obj);
+                ctx.beginPath();
+                ctx.arc(x, y, kind === 'scene' ? 6 : 3, 0, Math.PI * 2);
+                ctx.fillStyle = kind === 'scene' ? '#d00000' : kind === 'marker' ? '#0070d0' : '#ff9900';
+                ctx.fill();
+                if (kind === 'scene') { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+            });
+            const n = pts.filter(p => p.kind === 'scene').length;
+            msg.textContent = chk.checked
+                ? `Los ${n} puntos quedan en la misma proporción que en "${oldName}".`
+                : good ? `Encontré dónde coincide con el plano anterior: los ${n} puntos se reubicaron solos. Revisá que estén bien.`
+                       : `No encontré una coincidencia clara con el plano anterior. Revisá la vista previa antes de reemplazar.`;
+        };
+        if (!fit) { chk.checked = true; chk.disabled = true; } else chk.checked = !good && fit.sameScore >= fit.score;
+        if (!pts.length) msg.textContent = '';
+        chk.addEventListener('change', draw);
+        draw();
+        if (!pts.length) msg.textContent = 'Este plano todavía no tiene puntos ubicados.';
+        const close = v => { wrap.remove(); window.enableCameraDrag?.(); resolve(v); };
+        wrap.querySelector('.pr-ok').addEventListener('click', () => close(chk.checked ? 'same' : 'fit'));
+        wrap.querySelector('.pr-cancel').addEventListener('click', () => close(null));
+        wrap.querySelector('.pm-modal-close').addEventListener('click', () => close(null));
+        wrap.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(null); });
+        document.body.appendChild(wrap);
+        window.disableCameraDrag?.();
+    });
+}
+
+window.replaceLevelFile = (file) => replaceLevelFile(file).catch(e => { console.error(e); showMessage('No se pudo actualizar el plano', 4000); });
 
 function uploadErrorText(err) {
     const code = err && err.code;

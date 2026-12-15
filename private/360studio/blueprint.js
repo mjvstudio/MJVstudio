@@ -795,6 +795,17 @@ function bindControls() {
         e.stopPropagation();
         if (!isRO()) lvlInput?.click();
     }));
+    // Actualizar el plano actual (reemplazarlo conservando los puntos)
+    const repInput = document.getElementById('bpReplaceLevelInput');
+    ['replacePlanBtn', 'bpReplaceLevelBtn'].forEach(id => document.getElementById(id)?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!isRO()) repInput?.click();
+    }));
+    repInput?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f && window.replaceLevelFile) await window.replaceLevelFile(f);
+    });
     lvlInput?.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
