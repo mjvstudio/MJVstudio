@@ -207,6 +207,7 @@ export function showMessage(msg, duration = 2000) {
 
 function saveToLocalStorage() {
     if (!projectData || readOnly) return;
+    recordHistory();
     lastLocalEdit = Date.now();
     if (Cloud.isCloud()) {
         Cloud.scheduleProjectSave(currentProjectId, projectData);
@@ -323,6 +324,67 @@ async function initLocalSave() {
         };
     } catch (e) {}
 }
+
+// ==========================================
+// DESHACER / REHACER (Ctrl+Z · Ctrl+Y)
+// ==========================================
+// Cada cambio guarda cómo estaba el proyecto antes. Los cambios seguidos (arrastrar, deslizar)
+// se agrupan en un solo paso.
+let undoStack = [], redoStack = [], histBase = null, histOpen = false, histTimer = null, histApplying = false;
+function resetHistory() {
+    undoStack = []; redoStack = []; histOpen = false; clearTimeout(histTimer);
+    histBase = projectData ? JSON.stringify(projectData) : null;
+}
+function recordHistory() {
+    if (histApplying || !histBase) return;
+    if (!histOpen) { undoStack.push(histBase); if (undoStack.length > 60) undoStack.shift(); redoStack = []; histOpen = true; }
+    clearTimeout(histTimer);
+    histTimer = setTimeout(closeHistoryStep, 700);
+}
+function closeHistoryStep() {
+    clearTimeout(histTimer);
+    if (!histOpen) return;
+    histOpen = false;
+    histBase = JSON.stringify(projectData);
+}
+function applyHistory(fromStack, toStack, label) {
+    closeHistoryStep();
+    if (!fromStack.length || readOnly || transitioning) { showMessage(`Nada para ${label}`, 1500); return; }
+    toStack.push(JSON.stringify(projectData));
+    const snap = fromStack.pop();
+    const curId = projectData.scenes[currentSceneIndex]?.id;
+    const data = JSON.parse(snap);
+    histApplying = true;
+    projectData = normalizeProject(data);
+    window.projectData = projectData;
+    setBlueprintProjectData(projectData);
+    histBase = snap;
+    const idx = projectData.scenes.findIndex(s => s.id === curId);
+    populateSceneList();
+    applyGlobalSettings();
+    syncSettingsPanel();
+    projectNameEl.textContent = projectData.name || 'Proyecto sin nombre';
+    if (idx >= 0) {
+        currentSceneIndex = idx;
+        updateBlueprintFromScene(projectData.scenes[idx], idx);
+        window.renderPlanScenes?.();
+        renderHotspots();
+        updateHotspotPositions();
+        syncYawLimitPanel();
+        updateCameraRotation();
+    } else { currentSceneIndex = 0; loadScene(0); }
+    saveToLocalStorage();
+    histApplying = false;
+    showMessage(label === 'deshacer' ? 'Deshecho ↶' : 'Rehecho ↷', 1200);
+}
+window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || readOnly || document.body.classList.contains('presentation')) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;   // ahí deshace el texto
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); applyHistory(undoStack, redoStack, 'deshacer'); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); applyHistory(redoStack, undoStack, 'rehacer'); }
+});
 
 function normalizeProject(p) {
     p.scenes = p.scenes || [];
@@ -443,7 +505,7 @@ function openYawLimitPanel(open) {
     panel.classList.toggle('enabled', open);
     btn?.classList.toggle('enabled', open);
     yawLimitEditing = open;
-    if (open) syncYawLimitPanel();
+    if (open) { syncYawLimitPanel(); renderVariantList(); }
     else updateCameraRotation();   // al cerrar se aplica el límite
 }
 
@@ -495,6 +557,24 @@ function initYawLimitPanel() {
         saveToLocalStorage();
         syncYawLimitPanel();
     };
+    document.getElementById('addVariantBtn')?.addEventListener('click', () => { if (!readOnly) document.getElementById('addVariantInput')?.click(); });
+    document.getElementById('addVariantInput')?.addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f) addVariantFromFile(f);
+    });
+    document.getElementById('setInitialViewBtn')?.addEventListener('click', () => {
+        const s = projectData.scenes[currentSceneIndex];
+        if (!s || readOnly) return;
+        const old = s.initialViewParameters?.yaw || 0;
+        s.initialViewParameters = { yaw: cameraYaw, pitch: cameraPitch, fov: camera.fov / 50 };
+        // el ojo del plano tiene que seguir apuntando igual: se compensa su orientación
+        s.planOrientation = Math.round(((s.planOrientation || 0) - (cameraYaw - old) * 180 / Math.PI) * 10) / 10;
+        s.planOrientation = ((s.planOrientation % 360) + 540) % 360 - 180;
+        saveToLocalStorage();
+        updateBlueprintFromScene(s, currentSceneIndex);
+        showMessage('Vista inicial guardada ✓', 2000);
+    });
     document.getElementById('yawLimitLeft')?.addEventListener('click', () => mark('left'));
     document.getElementById('yawLimitRight')?.addEventListener('click', () => mark('right'));
     document.getElementById('yawLimitToggle')?.addEventListener('click', () => {
@@ -548,6 +628,70 @@ function autoRotateStep(now) {
     updateCameraRotation();
     if (Math.abs(cameraYaw - want) > 1e-6) autoDir = -autoDir;   // llegó al borde del límite de giro: vuelve
 }
+
+// ==========================================
+// MOVER LA VISTA CON EL CELULAR (giroscopio)
+// ==========================================
+let gyroOn = false, gyroLast = null;
+const gyroQ = new THREE.Quaternion(), gyroE = new THREE.Euler(), gyroQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+const gyroZ = new THREE.Vector3(0, 0, 1), gyroQ0 = new THREE.Quaternion();
+function onDeviceOrientation(ev) {
+    if (!gyroOn || ev.alpha == null || transitioning) return;
+    const D = Math.PI / 180;
+    const orient = (screen.orientation?.angle ?? window.orientation ?? 0) * D;
+    gyroE.set(ev.beta * D, ev.alpha * D, -ev.gamma * D, 'YXZ');
+    gyroQ.setFromEuler(gyroE).multiply(gyroQ1).multiply(gyroQ0.setFromAxisAngle(gyroZ, -orient));
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(gyroQ);
+    const yaw = Math.atan2(-f.x, -f.z), pitch = Math.asin(Math.max(-1, Math.min(1, f.y)));
+    // se suma lo que se movió el teléfono, así también se puede arrastrar con el dedo
+    if (gyroLast) {
+        cameraYaw += Math.atan2(Math.sin(yaw - gyroLast.yaw), Math.cos(yaw - gyroLast.yaw));
+        cameraPitch += pitch - gyroLast.pitch;
+        updateCameraRotation();
+    }
+    gyroLast = { yaw, pitch };
+    touchedNow();
+}
+async function toggleGyro() {
+    if (!gyroOn && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try { if (await DeviceOrientationEvent.requestPermission() !== 'granted') { showMessage('Sin permiso para usar el movimiento del celular', 3000); return; } }
+        catch (e) { showMessage('Sin permiso para usar el movimiento del celular', 3000); return; }
+    }
+    gyroOn = !gyroOn;
+    gyroLast = null;
+    if (gyroOn) window.addEventListener('deviceorientation', onDeviceOrientation);
+    else window.removeEventListener('deviceorientation', onDeviceOrientation);
+    document.getElementById('gyroBtn')?.classList.toggle('enabled', gyroOn);
+    showMessage(gyroOn ? 'Mové el celular para mirar alrededor' : 'Movimiento del celular desactivado', 2000);
+}
+
+// ==========================================
+// LINK DEL CLIENTE: WhatsApp y estadísticas
+// ==========================================
+function updateContactButton() {
+    const a = document.getElementById('waBtn');
+    if (!a) return;
+    const num = projectData?.settings?.contactWhatsapp;
+    a.classList.toggle('on', !!num);
+    if (num) a.href = `https://wa.me/${num}?text=${encodeURIComponent(`Hola! Vi el recorrido 360° de "${projectData.name || 'el proyecto'}" y quería consultar.`)}`;
+}
+// Umami (analytics.js de la web): qué espacios mira el cliente y cuánto tiempo
+let trackCur = null, trackT0 = 0;
+function track(ev, data) { try { window.umami?.track?.(ev, data); } catch (e) {} }
+function trackScene(s) {
+    if (!window.STUDIO_VIEWER) return;
+    const r = (window.PROJECT_BASE || '').split('/')[1] || '';
+    if (trackCur) track('recorrido-tiempo', { recorrido: r, escena: trackCur, segundos: Math.round((Date.now() - trackT0) / 1000) });
+    if (!trackCur) track('recorrido-abierto', { recorrido: r, proyecto: projectData.name || '' });
+    trackCur = s.name || s.id; trackT0 = Date.now();
+    track('recorrido-escena', { recorrido: r, escena: trackCur });
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden && trackCur && window.STUDIO_VIEWER) {
+        track('recorrido-tiempo', { recorrido: (window.PROJECT_BASE || '').split('/')[1] || '', escena: trackCur, segundos: Math.round((Date.now() - trackT0) / 1000) });
+        trackT0 = Date.now();
+    }
+});
 
 function onMouseDown(e) {
     if (e.button !== 0) return;
@@ -656,6 +800,14 @@ async function resolveFaceUrls(base) {
     return urls;
 }
 
+// Pantalla de carga: se va al mostrar la primera escena
+function hideBoot() {
+    const b = document.getElementById('bootScreen');
+    if (!b || b.classList.contains('gone')) return;
+    b.classList.add('gone');
+    setTimeout(() => b.remove(), 700);
+}
+
 function showEmptyState(show) {
     let el = document.getElementById('emptyState');
     if (!show || !readOnly) { if (el) el.remove(); return; }   // al editar, la pantalla queda limpia
@@ -693,6 +845,7 @@ function loadScene(index, opts = {}) {
         sceneNameDisplay.textContent = projectData.scenes.length ? '' : 'Sin escenas';
         if (projectData.name) projectNameEl.textContent = projectData.name;
         showEmptyState(projectData.scenes.length === 0);
+        hideBoot();
         return Promise.resolve(false);
     }
     showEmptyState(false);
@@ -711,6 +864,7 @@ function loadScene(index, opts = {}) {
         clearTimeout(msgTimer);
         if (!texture) {
             if (token === sceneLoadToken) showMessage('Error al cargar la escena', 4000);
+            hideBoot();
             return false;
         }
         if (token !== sceneLoadToken) { if (!opts.texture) texture.dispose(); return false; }
@@ -731,13 +885,16 @@ function loadScene(index, opts = {}) {
         updateDirectrices();
         updateCommentDisplay(index);
         prefetchNeighbors(sceneData);
+        renderVariantBar();
+        hideBoot();
+        trackScene(sceneData);
         return true;
     });
 }
 
 // Carga las 6 caras de una escena (sin mostrarla). null si falla.
-function fetchSceneTexture(sceneData) {
-    return resolveFaceUrls(`project/${sceneData.id}/1/`).then(urls => new Promise(res => {
+function fetchSceneTexture(sceneData, key = activeVariant(sceneData)) {
+    return resolveFaceUrls(`project/${sceneData.id}/${key}/`).then(urls => new Promise(res => {
         new THREE.CubeTextureLoader().load(urls, t => res(t), undefined, (err) => { console.error(err); res(null); });
     }));
 }
@@ -745,6 +902,120 @@ function fetchSceneTexture(sceneData) {
 // Deja en la memoria del navegador las imágenes de los espacios vinculados,
 // así al tocar un vínculo el paso es inmediato (sobre todo en el link del cliente)
 const prefetched = new Set();
+// ==========================================
+// VERSIONES DE UN MISMO ESPACIO
+// ==========================================
+// scene.variants = [{ key: '1', name: 'Principal' }, { key: '2', name: 'Render IA' }, ...]
+// Cada versión vive en project/<escena>/<key>/. La "1" es la de siempre.
+const shownVariant = {};   // versión que se está mirando de cada escena (no se guarda)
+const variantKeys = s => (s.variants?.length ? s.variants.map(v => v.key) : ['1']);
+function activeVariant(s) {
+    const k = shownVariant[s.id];
+    return k && variantKeys(s).includes(k) ? k : '1';
+}
+function renderVariantBar() {
+    const bar = document.getElementById('variantBar');
+    const s = projectData?.scenes?.[currentSceneIndex];
+    if (!bar) return;
+    bar.innerHTML = '';
+    bar.classList.toggle('on', !!(s && s.variants?.length > 1));
+    if (!s || !(s.variants?.length > 1)) return;
+    const cur = activeVariant(s);
+    s.variants.forEach(v => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = v.name || `Versión ${v.key}`;
+        b.classList.toggle('active', v.key === cur);
+        b.addEventListener('click', () => switchVariant(v.key));
+        bar.appendChild(b);
+    });
+    renderVariantList();
+}
+let switchingVariant = false;
+async function switchVariant(key) {
+    const s = projectData.scenes[currentSceneIndex];
+    if (!s || switchingVariant || transitioning || activeVariant(s) === key) return;
+    switchingVariant = true;
+    try {
+        const tex = await fetchSceneTexture(s, key);
+        if (!tex || projectData.scenes[currentSceneIndex] !== s) { tex?.dispose(); return; }
+        shownVariant[s.id] = key;
+        snapshotToOverlay();
+        if (scene.background && scene.background.isTexture) scene.background.dispose();
+        scene.background = tex;
+        const c = transitionCanvas;
+        void c.offsetWidth;
+        c.style.transition = 'opacity 600ms ease-in-out';
+        c.style.opacity = '0';
+        setTimeout(() => { if (!transitioning) c.style.display = 'none'; }, 650);
+        renderVariantBar();
+        if (window.STUDIO_VIEWER) track('recorrido-version', { escena: s.name || s.id, version: s.variants.find(v => v.key === key)?.name || key });
+    } finally { switchingVariant = false; }
+}
+// Lista editable en el panel "Vista"
+function renderVariantList() {
+    const ul = document.getElementById('variantList');
+    const s = projectData?.scenes?.[currentSceneIndex];
+    if (!ul || !s) return;
+    ul.innerHTML = '';
+    const list = s.variants?.length ? s.variants : [{ key: '1', name: 'Principal' }];
+    list.forEach(v => {
+        const li = document.createElement('li');
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'pm-input';
+        inp.value = v.name || '';
+        inp.placeholder = v.key === '1' ? 'Principal' : `Versión ${v.key}`;
+        inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
+        inp.addEventListener('change', () => {
+            if (!s.variants?.length) s.variants = [{ key: '1', name: 'Principal' }];
+            const t = s.variants.find(x => x.key === v.key);
+            if (t) t.name = inp.value.trim() || inp.placeholder;
+            saveToLocalStorage();
+            renderVariantBar();
+        });
+        const see = document.createElement('button');
+        see.type = 'button'; see.textContent = '👁'; see.title = 'Ver esta versión';
+        see.classList.toggle('active', activeVariant(s) === v.key);
+        see.addEventListener('click', () => switchVariant(v.key));
+        li.append(see, inp);
+        if (v.key !== '1') {
+            const del = document.createElement('button');
+            del.type = 'button'; del.textContent = '×'; del.title = 'Quitar esta versión';
+            del.addEventListener('click', async () => {
+                if (!await uiAsk({ title: 'Quitar versión', text: `Se quita "${v.name || v.key}" de este espacio.`, okLabel: 'Quitar', danger: true })) return;
+                if (activeVariant(s) === v.key) await switchVariant('1');
+                s.variants = s.variants.filter(x => x.key !== v.key);
+                if (s.variants.length < 2) delete s.variants;
+                forgetScenePaths(`project/${s.id}/${v.key}/`);
+                saveToLocalStorage();
+                renderVariantBar(); renderVariantList();
+            });
+            li.appendChild(del);
+        }
+        ul.appendChild(li);
+    });
+}
+async function addVariantFromFile(file) {
+    const s = projectData.scenes[currentSceneIndex];
+    if (!s || readOnly) return;
+    const keys = variantKeys(s).map(Number);
+    const key = String(Math.max(...keys) + 1);
+    const name = await uiAsk({ title: 'Nueva versión', text: 'Nombre de esta versión (lo ve el cliente):', input: key === '2' ? 'Render' : `Versión ${key}`, okLabel: 'Añadir' });
+    if (name === null) return;
+    try {
+        showMessage('Convirtiendo la imagen 360°...', 0);
+        const faces = await equirectToCubemap(file, p => showMessage(`Convirtiendo la imagen 360°... ${Math.round(p * 100)}%`, 0));
+        for (const [face, blob] of Object.entries(faces)) await storeImage(`project/${s.id}/${key}/${face}.jpg`, blob);
+        if (!s.variants?.length) s.variants = [{ key: '1', name: 'Principal' }];
+        s.variants.push({ key, name: name.trim() || `Versión ${key}` });
+        saveToLocalStorage();
+        showMessage('Versión añadida ✓', 2500);
+        await switchVariant(key);
+        renderVariantBar(); renderVariantList();
+    } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); }
+}
+
 function prefetchNeighbors(sceneData) {
     const ids = new Set((sceneData.linkHotspots || []).map(h => projectData.scenes[h.targetIndex]?.id).filter(Boolean));
     ids.forEach(id => {
@@ -912,6 +1183,8 @@ window.navigateToScene = navigateToScene;
 // ==========================================
 function closeAllPanels() {
     window.hidePlanPreview?.();
+    document.getElementById('fileMenu')?.classList.remove('enabled');
+    document.getElementById('fileBtn')?.classList.remove('enabled');
     // también los paneles flotantes de configuración: nunca quedan dos cosas encimadas
     document.getElementById('settingsPanel')?.classList.remove('enabled');
     document.getElementById('settingsBtn')?.classList.remove('enabled');
@@ -1982,6 +2255,7 @@ window.addLevelFiles = async (files) => {
         showMessage('Subiendo plano...', 0);
         const first = !projectData.levels?.length;
         const n = await addLevelFiles(files);
+        loadLevelAspects();
         saveToLocalStorage();
         populateSceneList();
         if (first) { closeAllPanels(); toggleBlueprint(); }   // mostrar el primer plano apenas se carga
@@ -2053,6 +2327,7 @@ async function replaceLevelFile(file) {
             if (projectData.assetMap) delete projectData.assetMap[`project/niveles/${oldName}`];
         }
         projectData.levels[L] = finalName;
+        loadLevelAspects();
     } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); return; }
     saveToLocalStorage();
     populateSceneList();
@@ -2125,8 +2400,31 @@ window.replaceLevelFile = (file) => replaceLevelFile(file).catch(e => { console.
 // NAVEGAR Y VINCULAR DESDE EL PLANO
 // ==========================================
 // Yaw de la cámara en la escena a cuando mira hacia la escena b, según el plano
+// Proporción (alto/ancho) de la imagen de cada plano, para medir ángulos aunque el plano no esté abierto
+const levelAspects = {};
+function loadLevelAspects() {
+    (projectData.levels || []).forEach((name, L) => {
+        const img = new Image();
+        img.onload = () => { if (img.naturalWidth) levelAspects[name] = img.naturalHeight / img.naturalWidth; };
+        img.src = resolveUrl(`project/niveles/${name}`);
+    });
+}
+const aspectOf = (s) => levelAspects[projectData.levels?.[s.level ?? 0]] || window.getPlanAspect?.() || 1;
+// ¿Se puede medir la dirección entre dos espacios en el plano?
+const onSamePlan = (a, b) => !!(a && b && projectData.levels?.length && (a.level ?? 0) === (b.level ?? 0)
+    && a.planPosition && b.planPosition && isSceneAligned(a) && isPlaced(a) && isPlaced(b));
+const isPlaced = (s) => !!s.planPosition && !(s.planPosition.x === 0.5 && s.planPosition.y === 0.5);
+
+// Al crear un vínculo a mano, se crea solo el de vuelta (si el plano permite calcular hacia dónde)
+window.ensureReturnLink = (i, j) => {
+    const A = projectData.scenes[i], B = projectData.scenes[j];
+    if (!A || !B || i === j || B.linkHotspots.some(h => h.targetIndex === i) || !onSamePlan(B, A)) return false;
+    B.linkHotspots.push({ id: `link_${Date.now()}_${Math.random()}`, yaw: wrapPi(planTowardYaw(B, A) - Math.PI), pitch: LINK_PITCH, targetIndex: i });
+    return true;
+};
+
 function planTowardYaw(a, b) {
-    const k = window.getPlanAspect?.() || 1;   // alto/ancho de la imagen del plano
+    const k = aspectOf(a);   // alto/ancho de la imagen del plano
     const H = Math.atan2(b.planPosition.x - a.planPosition.x, -(b.planPosition.y - a.planPosition.y) * k);
     return (a.initialViewParameters?.yaw || 0) + (a.planOrientation || 0) * Math.PI / 180 - H;
 }
@@ -2139,6 +2437,105 @@ window.goToSceneFromPlan = (i) => {
     // como si se tocara un vínculo en esa dirección: la vista sigue hacia adelante
     navigateToScene(i, isSceneAligned(a) ? { yaw: wrapPi(planTowardYaw(a, b) - Math.PI), pitch: 0 } : null);
 };
+
+// ==========================================
+// REVISAR RECORRIDO
+// ==========================================
+const DEV_MAX = 12;   // grados de desvío que se toleran entre la flecha y el plano
+function reviewProject() {
+    const S = projectData.scenes, out = [];
+    const nm = s => s.name || s.id;
+    const hasPlan = !!projectData.levels?.length;
+    if (S.length < 2) return out;
+    // a qué espacios se llega desde el primero
+    const seen = new Set([0]), q = [0];
+    while (q.length) { const i = q.shift(); (S[i].linkHotspots || []).forEach(h => { if (S[h.targetIndex] && !seen.has(h.targetIndex)) { seen.add(h.targetIndex); q.push(h.targetIndex); } }); }
+    S.forEach((s, i) => {
+        const L = s.linkHotspots || [];
+        if (hasPlan && !isPlaced(s)) out.push({ kind: 'place', i, text: `"${nm(s)}" no está ubicado en el plano.`, action: 'Ubicar' });
+        if (!L.length) out.push({ kind: 'nolinks', i, text: `"${nm(s)}" no tiene vínculos: desde ahí no se puede ir a ningún lado.`, action: 'Ir' });
+        else if (!seen.has(i)) out.push({ kind: 'unreach', i, text: `A "${nm(s)}" no se llega recorriendo desde "${nm(S[0])}".`, action: 'Ir' });
+        const targets = new Set();
+        L.forEach(h => {
+            const t = S[h.targetIndex];
+            if (!t) { out.push({ kind: 'broken', i, h, text: `"${nm(s)}" tiene un vínculo a un espacio que ya no existe.`, action: 'Quitar', fix: true }); return; }
+            if (targets.has(h.targetIndex)) { out.push({ kind: 'dup', i, h, text: `"${nm(s)}" tiene dos vínculos hacia "${nm(t)}".`, action: 'Quitar repetido', fix: true }); return; }
+            targets.add(h.targetIndex);
+            if (!(t.linkHotspots || []).some(x => x.targetIndex === i)) {
+                const can = onSamePlan(t, s);
+                out.push({ kind: 'oneway', i, j: h.targetIndex, text: `Desde "${nm(t)}" no se puede volver a "${nm(s)}".`, action: can ? 'Crear vuelta' : 'Ir', fix: can });
+            }
+            if (onSamePlan(s, t)) {
+                const dev = Math.abs(wrapPi(h.yaw - (planTowardYaw(s, t) - Math.PI))) * 180 / Math.PI;
+                if (dev > DEV_MAX) out.push({ kind: 'dev', i, h, text: `La flecha de "${nm(s)}" hacia "${nm(t)}" está desviada ${Math.round(dev)}° de donde está ese espacio en el plano.`, action: 'Corregir', fix: true });
+            }
+        });
+    });
+    return out;
+}
+function fixIssue(it) {
+    const S = projectData.scenes, s = S[it.i];
+    if (it.kind === 'broken' || it.kind === 'dup') s.linkHotspots = s.linkHotspots.filter(h => h !== it.h);
+    else if (it.kind === 'oneway') window.ensureReturnLink(it.i, it.j);
+    else if (it.kind === 'dev') it.h.yaw = wrapPi(planTowardYaw(s, S[it.h.targetIndex]) - Math.PI);
+}
+async function goToIssue(it) {
+    closeReview();
+    const idx = it.kind === 'oneway' ? it.j : it.i;
+    if (idx !== currentSceneIndex) await navigateToScene(idx);
+    if (it.kind === 'place') {
+        if (!blueprintContainer?.classList.contains('enabled')) toggleBlueprint();
+        setTimeout(() => window.setPlanLinkMode?.(true), 600);
+    }
+}
+function closeReview() { document.getElementById('reviewModal')?.remove(); window.enableCameraDrag?.(); }
+function openReview() {
+    closeReview();
+    closeAllPanels();
+    const wrap = document.createElement('div');
+    wrap.id = 'reviewModal';
+    wrap.className = 'pm-modal open ui-ask';
+    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:560px">
+        <div class="pm-modal-header"><span>Revisar recorrido</span><div class="pm-modal-close">&times;</div></div>
+        <div class="pm-modal-body"><p class="pm-hint rv-sum" style="margin:0 0 12px"></p><ul class="rv-list"></ul>
+        <div class="pm-actions"><div class="pm-btn pm-btn--primary rv-all">Arreglar todo lo automático</div><div class="pm-btn pm-btn--secondary rv-close">Cerrar</div></div></div></div>`;
+    const list = wrap.querySelector('.rv-list'), sum = wrap.querySelector('.rv-sum'), all = wrap.querySelector('.rv-all');
+    const render = () => {
+        const items = reviewProject();
+        list.innerHTML = '';
+        const fixable = items.filter(x => x.fix).length;
+        sum.textContent = items.length ? `Encontré ${items.length} cosa${items.length > 1 ? 's' : ''} para revisar${fixable ? `, ${fixable} se arregla${fixable > 1 ? 'n' : ''} solas` : ''}.` : 'Todo en orden ✓ No encontré problemas en el recorrido.';
+        all.style.display = fixable ? '' : 'none';
+        items.forEach(it => {
+            const li = document.createElement('li');
+            const tx = document.createElement('span');
+            tx.textContent = it.text;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = it.action;
+            b.className = it.fix ? 'rv-fix' : 'rv-go';
+            b.addEventListener('click', () => {
+                if (it.fix) { fixIssue(it); saveToLocalStorage(); renderHotspots(); window.renderPlanScenes?.(); render(); }
+                else goToIssue(it);
+            });
+            li.append(tx, b);
+            list.appendChild(li);
+        });
+    };
+    all.addEventListener('click', () => {
+        let n = 0, guard = 0;
+        let items;
+        while ((items = reviewProject().filter(x => x.fix)).length && guard++ < 10) { items.forEach(fixIssue); n += items.length; }
+        saveToLocalStorage(); renderHotspots(); window.renderPlanScenes?.(); render();
+        showMessage(`${n} arreglo${n !== 1 ? 's' : ''} hecho${n !== 1 ? 's' : ''} · Ctrl+Z para deshacer`, 3000);
+    });
+    wrap.querySelector('.rv-close').addEventListener('click', closeReview);
+    wrap.querySelector('.pm-modal-close').addEventListener('click', closeReview);
+    wrap.addEventListener('keydown', e => { if (e.key === 'Escape') closeReview(); });
+    document.body.appendChild(wrap);
+    window.disableCameraDrag?.();
+    render();
+}
 
 // Une (o separa) la escena actual con la escena j, en los dos sentidos
 window.toggleSceneLink = (j) => {
@@ -2514,9 +2911,10 @@ function handleSaveChanges() {
 }
 
 // prefix: carpeta dentro del ZIP (para el link del cliente: recorridos/<nombre>/)
-async function exportProjectAsZip({ prefix = '', filename: forcedName = null, doneMsg = 'Proyecto exportado ✓' } = {}) {
+async function exportProjectAsZip({ prefix = '', filename: forcedName = null, doneMsg = 'Proyecto exportado ✓', extra = {} } = {}) {
     showMessage('Preparando ZIP...', 0);
     const zip = new JSZip();
+    Object.entries(extra).forEach(([p, v]) => zip.file(prefix + p, v));
 
 
     // Solo se exportan las escenas y planos que siguen en el proyecto
@@ -2534,11 +2932,13 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
 
     let n = 0;
     for (const s of projectData.scenes) {
-        const base = `project/${s.id}/1/`;
         showMessage(`Preparando ZIP... escena ${++n}/${projectData.scenes.length}`, 0);
-        for (const face of FACES) {
-            for (const ext of ['jpg','png','jpeg','webp']) {
-                if (await addPath(`${base}${face}.${ext}`)) break;
+        for (const key of variantKeys(s)) {
+            const base = `project/${s.id}/${key}/`;
+            for (const face of FACES) {
+                for (const ext of ['jpg','png','jpeg','webp']) {
+                    if (await addPath(`${base}${face}.${ext}`)) break;
+                }
             }
         }
         if (!Cloud.isCloud()) {
@@ -2553,6 +2953,7 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
     // data.js sin el mapa de la nube (es interno de esta instalación)
     const exportData = JSON.parse(JSON.stringify(projectData));
     delete exportData.assetMap;
+    zip.file(prefix + 'indice de escenas.txt', projectData.scenes.map((s, i) => `${i + 1}. ${s.name || s.id}  →  carpeta project/${s.id}`).join('\r\n') + '\r\n');
     zip.file(prefix + 'data.js', `var APP_DATA = ${JSON.stringify(exportData, null, 4)};\n`);
 
     const content = await zip.generateAsync({ type: 'blob' }, (meta) => {
@@ -3176,7 +3577,8 @@ function initInfoModal() {
 // ==========================================
 function applyGlobalSettings() {
     const s = projectData.settings || {};
-    if (fullscreenToggle) fullscreenToggle.style.display = s.fullscreenButton !== false ? 'flex' : 'none';
+    // en el editor siempre se ve: es también el botón del modo presentación
+    if (fullscreenToggle) fullscreenToggle.style.display = (s.fullscreenButton !== false || !window.STUDIO_VIEWER) ? 'flex' : 'none';
 }
 
 function onWindowResize() {
@@ -3295,8 +3697,11 @@ function parseDataJs(text) {
 
 // Reemplaza el proyecto abierto y redibuja todo el Studio
 function applyProject(data, sceneIdx = 0) {
+    setTimeout(updateContactButton, 0);
     projectData = normalizeProject(data);
     window.projectData = projectData;
+    resetHistory();
+    loadLevelAspects();
     setBlueprintProjectData(projectData);
     currentSceneIndex = Math.min(sceneIdx, Math.max(0, projectData.scenes.length - 1));
     populateSceneList();
@@ -3497,6 +3902,7 @@ function initSettingsPanel() {
     });
     document.getElementById('presentationBtn')?.addEventListener('click', () => setPresentation(true));
     document.getElementById('publishBtn')?.addEventListener('click', publishForClient);
+    document.getElementById('reviewBtn')?.addEventListener('click', openReview);
 }
 
 // ==========================================
@@ -3507,6 +3913,51 @@ function initSettingsPanel() {
 const slugify = s => String(s || 'recorrido').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'recorrido';
 
+const SITE = 'https://www.mjvstudio.com';
+async function sha256hex(text) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// Imagen para compartir (WhatsApp, etc.): la vista actual, 1200×630, con el logo
+async function makeCover() {
+    renderer.render(scene, camera);
+    const src = renderer.domElement;
+    const c = document.createElement('canvas');
+    c.width = 1200; c.height = 630;
+    const ctx = c.getContext('2d');
+    const k = Math.max(1200 / src.width, 630 / src.height);
+    ctx.drawImage(src, (1200 - src.width * k) / 2, (630 - src.height * k) / 2, src.width * k, src.height * k);
+    try {
+        const logo = await loadImg('img/logo.png');
+        const w = 90, h = w * logo.naturalHeight / logo.naturalWidth;
+        ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 8;
+        ctx.drawImage(logo, 1200 - w - 32, 32, w, h);
+    } catch (e) {}
+    return new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+}
+const escAttr = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function sharePage(slug, name, hasCover) {
+    const url = `${SITE}/private/360studio/recorridos/${slug}/`;
+    const title = `${name} · Recorrido 360° · MJV Studio`;
+    const desc = 'Recorrido virtual 360° del proyecto. MJV Studio, arquitectura y diseño.';
+    return `<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>${escAttr(title)}</title>
+<meta property="og:type" content="website"><meta property="og:site_name" content="MJV Studio">
+<meta property="og:title" content="${escAttr(title)}"><meta property="og:description" content="${escAttr(desc)}">
+<meta property="og:url" content="${url}">
+${hasCover ? `<meta property="og:image" content="${url}portada.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${url}portada.jpg">` : ''}
+<meta http-equiv="refresh" content="0; url=../../visor.html?r=${slug}">
+<script>location.replace('../../visor.html?r=${slug}' + location.hash);</script>
+</head><body style="background:#000;color:#fff;font-family:sans-serif">
+<p style="text-align:center;margin-top:40vh"><a style="color:#fff" href="../../visor.html?r=${slug}">Abrir el recorrido</a></p>
+</body></html>
+`;
+}
+
 async function publishForClient() {
     if (!projectData.scenes.length) { showMessage('El proyecto no tiene escenas', 2500); return; }
     if (!projectData.publishSlug) {
@@ -3514,28 +3965,65 @@ async function publishForClient() {
         saveToLocalStorage();
     }
     const slug = projectData.publishSlug;
-    const origin = /mjvstudio\.com$/.test(location.hostname) ? location.origin : 'https://www.mjvstudio.com';
-    const link = `${origin}/private/360studio/visor.html?r=${slug}`;
-    const ok = await uiAsk({
-        title: 'Link para el cliente',
-        text: `Se descarga "recorrido-${slug}.zip". Descomprimilo dentro de la carpeta private/360studio de tu web (eligiendo "Extraer aquí") y hacé commit y push. El link va a ser:\n\n${link}\n\nEl cliente solo puede mirar: no ve herramientas de edición ni necesita usuario. Si cambiás el recorrido, volvé a publicarlo: el link sigue siendo el mismo.`,
-        okLabel: 'Descargar ZIP'
+    const link = `${SITE}/private/360studio/recorridos/${slug}/`;
+    const pub = projectData.publish || {};
+    const wrap = document.createElement('div');
+    wrap.className = 'pm-modal open ui-ask publish-modal';
+    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:480px">
+        <div class="pm-modal-header"><span>Link para el cliente</span><div class="pm-modal-close">&times;</div></div>
+        <div class="pm-modal-body">
+            <div class="pb-link"><input type="text" readonly class="pm-input"><button type="button" class="pb-copy">Copiar</button></div>
+            <label class="pb-field"><span>Contraseña <small>(opcional)</small></span><input type="text" class="pm-input pb-pass" placeholder="${pub.passHash ? 'Tiene contraseña · escribí una nueva para cambiarla' : 'Sin contraseña'}"></label>
+            ${pub.passHash ? '<label class="pb-check"><input type="checkbox" class="pb-nopass"> Quitar la contraseña</label>' : ''}
+            <label class="pb-field"><span>Disponible hasta <small>(opcional)</small></span><input type="date" class="pm-input pb-exp"></label>
+            <label class="pb-field"><span>WhatsApp para consultas <small>(opcional, con código de país)</small></span><input type="tel" class="pm-input pb-wa" placeholder="595 9XX XXX XXX"></label>
+            <label class="pb-check"><input type="checkbox" class="pb-cover" checked> Usar la vista actual como imagen al compartir</label>
+            <p class="pm-hint pb-steps">Se descarga <b>recorrido-${slug}.zip</b>. Descomprimilo dentro de <b>private/360studio</b> de tu web ("Extraer aquí") y hacé commit y push. Si cambiás algo, volvé a publicar: el link sigue igual.</p>
+            <div class="pm-actions"><div class="pm-btn pm-btn--primary pb-ok">Descargar ZIP</div><div class="pm-btn pm-btn--secondary pb-cancel">Cancelar</div></div>
+        </div></div>`;
+    const $ = q => wrap.querySelector(q);
+    $('.pb-link input').value = link;
+    $('.pb-exp').value = pub.expires || '';
+    $('.pb-wa').value = projectData.settings?.contactWhatsapp || '';
+    $('.pb-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); $('.pb-copy').textContent = 'Copiado ✓'; } catch (e) { $('.pb-link input').select(); } });
+    const close = () => { wrap.remove(); window.enableCameraDrag?.(); };
+    $('.pm-modal-close').addEventListener('click', close);
+    $('.pb-cancel').addEventListener('click', close);
+    $('.pb-ok').addEventListener('click', async () => {
+        const pass = $('.pb-pass').value.trim();
+        const next = { ...pub, expires: $('.pb-exp').value || null };
+        if ($('.pb-nopass')?.checked) { delete next.passHash; delete next.salt; }
+        if (pass) {
+            if (!crypto?.subtle) { showMessage('Para poner contraseña abrí el Studio desde https://', 4000); return; }
+            next.salt = Math.random().toString(36).slice(2, 10);
+            next.passHash = await sha256hex(next.salt + pass);
+        }
+        projectData.publish = next;
+        projectData.settings.contactWhatsapp = $('.pb-wa').value.replace(/[^\d]/g, '');
+        saveToLocalStorage();
+        const cover = $('.pb-cover').checked ? await makeCover().catch(() => null) : null;
+        close();
+        try { await navigator.clipboard?.writeText(link); } catch (e) {}
+        const extra = { 'index.html': sharePage(slug, projectData.name || 'Proyecto', !!cover) };
+        if (cover) extra['portada.jpg'] = cover;
+        await exportProjectAsZip({ prefix: `recorridos/${slug}/`, filename: `recorrido-${slug}.zip`, doneMsg: 'ZIP listo · el link quedó copiado', extra });
     });
-    if (!ok) return;
-    try { await navigator.clipboard?.writeText(link); } catch (e) {}
-    await exportProjectAsZip({ prefix: `recorridos/${slug}/`, filename: `recorrido-${slug}.zip`, doneMsg: 'ZIP listo · el link quedó copiado' });
+    document.body.appendChild(wrap);
+    window.disableCameraDrag?.();
 }
 
 // Modo presentación: oculta todas las herramientas de edición
 function setPresentation(on) {
     if (!on && window.STUDIO_VIEWER) return;   // el cliente no puede pasar a editar
     document.body.classList.toggle('presentation', on);
+    if (!on) { fullscreenToggle?.classList.remove('enabled'); if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {}); }
     if (on && window.STUDIO_VIEWER) { closeAllPanels(); return; }
     if (on) {
         closeAllPanels();
         document.getElementById('settingsPanel')?.classList.remove('enabled');
         openYawLimitPanel(false);
-        showMessage('Modo presentación · tecla Esc o botón ✎ para volver a editar', 3000);
+        fullscreenToggle?.classList.add('enabled');
+        showMessage('Modo presentación · tocá el botón de pantalla completa o Esc para volver a editar', 3000);
     }
 }
 
@@ -3575,6 +4063,8 @@ async function init() {
         normalizeProject(projectData);
     }
     window.projectData = projectData;
+    const bootName = document.querySelector('#bootScreen .boot-name');
+    if (bootName && projectData.name) bootName.textContent = projectData.name;
 
     initThree();
     initDestinationPanel();
@@ -3640,7 +4130,8 @@ async function init() {
         setBlueprintProjectData(projectData);
         await initLocalSave();
         const last = localOn() && store.get('mjv_lastLocalProject');
-        if (!last || !await openLocalProject(last)) loadScene(0);
+        if (!last || !await openLocalProject(last)) { resetHistory(); loadLevelAspects(); loadScene(0); }
+        updateContactButton();
     }
     if (params.get('view') === '1') setPresentation(true);
     if (window.STUDIO_VIEWER) {
@@ -3791,16 +4282,46 @@ async function init() {
     
     if (blueprintToggle) blueprintToggle.addEventListener('click', toggleBlueprint);
     
+    // Pantalla completa = modo presentación (al salir de pantalla completa se vuelve a editar)
+    const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const fsEnter = () => {
+        const el = document.documentElement;
+        const r = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.();
+        r?.catch?.(() => {});
+    };
+    const fsExit = () => { if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); };
     fullscreenToggle.addEventListener('click', () => {
-        if (typeof screenfull !== 'undefined' && screenfull.isEnabled) screenfull.toggle();
-        else if (document.documentElement.requestFullscreen) {
-            if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
-            else document.exitFullscreen();
+        if (window.STUDIO_VIEWER) { fsOn() ? fsExit() : fsEnter(); return; }
+        if (document.body.classList.contains('presentation')) { fsExit(); setPresentation(false); }
+        else { setPresentation(true); fsEnter(); }
+    });
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+        const on = fsOn();
+        document.body.classList.toggle('fs', on);
+        fullscreenToggle.classList.toggle('enabled', on || document.body.classList.contains('presentation'));
+        if (!on && !window.STUDIO_VIEWER && document.body.classList.contains('presentation')) setPresentation(false);
+    }));
+    // Giroscopio: solo en pantallas táctiles con sensor
+    const gyroBtn = document.getElementById('gyroBtn');
+    if (gyroBtn && 'DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches) {
+        gyroBtn.classList.add('available');
+        gyroBtn.addEventListener('click', toggleGyro);
+    }
+    // Menú Archivo
+    const fileBtn = document.getElementById('fileBtn'), fileMenu = document.getElementById('fileMenu');
+    fileBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = !fileMenu.classList.contains('enabled');
+        if (open) closeAllPanels();
+        fileMenu.classList.toggle('enabled', open);
+        fileBtn.classList.toggle('enabled', open);
+    });
+    fileMenu?.addEventListener('click', () => { fileMenu.classList.remove('enabled'); fileBtn?.classList.remove('enabled'); });
+    document.addEventListener('pointerdown', (e) => {
+        if (fileMenu?.classList.contains('enabled') && !fileMenu.contains(e.target) && !fileBtn.contains(e.target)) {
+            fileMenu.classList.remove('enabled'); fileBtn?.classList.remove('enabled');
         }
     });
-    if (typeof screenfull !== 'undefined' && screenfull.isEnabled) {
-        screenfull.on('change', () => fullscreenToggle.classList.toggle('enabled', screenfull.isFullscreen));
-    }
     window.addEventListener('resize', onWindowResize);
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && document.body.classList.contains('presentation')) setPresentation(false);

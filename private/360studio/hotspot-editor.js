@@ -259,9 +259,10 @@ function createHotspotElement(hs, type, label, isTemporary = false) {
                     targetIndex
                 };
                 projectData.scenes[currentIdx].linkHotspots.push(newHotspot);
+                const back = window.ensureReturnLink?.(currentIdx, targetIndex);
                 saveToLocalStorage();
                 renderHotspots();
-                showMessage(`Link creado → ${projectData.scenes[targetIndex].name}`, 2000);
+                showMessage(back ? `Link creado → ${projectData.scenes[targetIndex].name} (y el de vuelta)` : `Link creado → ${projectData.scenes[targetIndex].name}`, 2500);
                 removeTempHotspot();
             } else {
                 hs.targetIndex = targetIndex;
