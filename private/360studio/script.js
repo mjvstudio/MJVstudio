@@ -810,6 +810,62 @@ function arrivalView(fromScene, toScene, hotspotYaw) {
     return back ? { yaw: back.yaw, pitch: 0 } : undefined;
 }
 
+// "Caminar hacia el espacio": un solo movimiento continuo. Con una misma curva de tiempo la cámara
+// gira hacia el vínculo y avanza; a mitad de camino la imagen vieja se funde en la nueva, que sigue
+// avanzando al mismo ritmo hasta su lugar. Nada se detiene ni arranca de golpe entre medio.
+const smooth = t => t * t * t * (t * (t * 6 - 15) + 10);     // arranca y termina suave
+function walkTransition(index, from, view, texP, dur, startFov) {
+    const y0 = cameraYaw, p0 = cameraPitch;
+    const dy = from ? shortestAngle(y0, from.yaw + Math.PI) : 0;   // la cámara mira hacia -Z
+    const T = dur * (1 + 0.6 * Math.min(1, Math.abs(dy) / Math.PI));   // más giro, un poco más de tiempo
+    const S = 0.45;                         // punto del recorrido donde empieza el fundido
+    const Z = g => 1 + 0.4 * g;             // cuánto "se avanza" (aumento de la imagen)
+    const c = transitionCanvas;
+    let texture = null, failed = false;
+    texP.then(t => { texture = t; if (!t) failed = true; });
+    return new Promise(resolve => {
+        let t0 = performance.now(), switched = false, zS = 1, endFov = startFov, holding = false;
+        const frame = async (now) => {
+            let p = Math.min(1, (now - t0) / T);
+            if (!switched && p >= S) {
+                if (failed) { camera.fov = startFov; camera.updateProjectionMatrix(); showMessage('Error al cargar la escena', 4000); return resolve(false); }
+                if (!texture) {                 // todavía cargando: se espera en el mismo cuadro
+                    holding = true;
+                    t0 = now - S * T;
+                    return requestAnimationFrame(frame);
+                }
+                switched = true;
+                zS = Z(smooth(S));
+                snapshotToOverlay();
+                c.style.transition = 'none';
+                c.style.transformOrigin = '50% 50%';
+                const ok = await loadScene(index, { view, texture });
+                if (!ok) { texture.dispose(); return resolve(false); }
+                endFov = camera.fov;
+                if (holding) t0 = performance.now() - S * T;   // retomar justo donde quedó
+                p = S;
+            }
+            const g = smooth(p);
+            if (!switched) {
+                const r = smooth(Math.min(1, p / S));           // el giro termina justo al fundir
+                cameraYaw = y0 + dy * r;
+                cameraPitch = p0 * (1 - r);
+                camera.fov = startFov / Z(g);
+            } else {
+                const f = (p - S) / (1 - S);
+                c.style.transform = `scale(${Z(g) / zS})`;       // la vieja sigue avanzando
+                c.style.opacity = String(1 - smooth(f));
+                camera.fov = endFov * Z(1) / Z(g);              // la nueva llega desde atrás, al mismo ritmo
+            }
+            camera.updateProjectionMatrix();
+            updateCameraRotation();
+            if (p < 1) requestAnimationFrame(frame);
+            else { camera.fov = endFov; camera.updateProjectionMatrix(); resolve(true); }
+        };
+        requestAnimationFrame(frame);
+    });
+}
+
 async function navigateToScene(index, from = null) {
     if (transitioning || !projectData.scenes[index]) return;
     const settings = projectData.settings || {};
@@ -826,39 +882,21 @@ async function navigateToScene(index, from = null) {
     try {
         // La imagen nueva se carga mientras la cámara gira: no queda la pantalla congelada esperando
         const texP = fetchSceneTexture(target);
-        // 1) Girar hacia el vínculo mirando al frente (sin bajar al piso) y empezar a avanzar
-        if (mode === 'zoom' && from) {
-            const y0 = cameraYaw, p0 = cameraPitch;
-            const dy = shortestAngle(y0, from.yaw + Math.PI);   // la cámara mira hacia -Z
-            const turn = Math.min(1, Math.abs(dy) / Math.PI);    // más giro, un poco más de tiempo
-            await tween(dur * (0.3 + 0.25 * turn), t => {
-                cameraYaw = y0 + dy * t;
-                cameraPitch = p0 * (1 - t);
-                camera.fov = startFov * (1 - 0.12 * t);
-                camera.updateProjectionMatrix();
-                updateCameraRotation();
-            });
+        if (mode === 'zoom') {
+            const ok = await walkTransition(index, from, view, texP, dur, startFov);
+            if (!ok) return;
+        } else {
+            const texture = await texP;
+            if (!texture) { showMessage('Error al cargar la escena', 4000); return; }
+            snapshotToOverlay();
+            const ok = await loadScene(index, { view, texture });
+            if (!ok) { texture.dispose(); return; }
+            const c = transitionCanvas;
+            void c.offsetWidth;
+            c.style.transition = `opacity ${dur}ms ease-in-out`;
+            c.style.opacity = '0';
+            await new Promise(r => setTimeout(r, dur));
         }
-        const texture = await texP;
-        if (!texture) { showMessage('Error al cargar la escena', 4000); camera.fov = startFov; camera.updateProjectionMatrix(); return; }
-        // 2) Congelar el frame actual y poner la escena nueva por debajo
-        snapshotToOverlay();
-        const ok = await loadScene(index, { view, texture });
-        if (!ok) { texture.dispose(); return; }
-        // 3) Fundido. En "acercarse": la imagen vieja sigue avanzando y la nueva llega desde un poco más
-        //    atrás hasta su lugar, así todo el movimiento es hacia adelante
-        const fadeMs = mode === 'zoom' ? dur * 0.7 : dur;
-        const endFov = camera.fov;
-        const c = transitionCanvas;
-        if (mode === 'zoom') { camera.fov = Math.min(FOV_MAX + 15, endFov * 1.18); camera.updateProjectionMatrix(); }
-        void c.offsetWidth;
-        c.style.transition = `opacity ${fadeMs}ms ease-in-out, transform ${fadeMs}ms ease-out`;
-        c.style.opacity = '0';
-        if (mode === 'zoom') c.style.transform = 'scale(1.35)';
-        const fov0 = camera.fov;
-        await tween(fadeMs, t => {
-            if (mode === 'zoom') { camera.fov = fov0 + (endFov - fov0) * t; camera.updateProjectionMatrix(); }
-        });
     } finally {
         transitionCanvas.style.display = 'none';
         document.body.classList.remove('transitioning');
