@@ -128,7 +128,7 @@ body.creating-directrix * { cursor: crosshair !important; }
 #addInfoBtn {
     position: fixed;
     right: 140px;
-    bottom: 108px;
+    bottom: 98px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -156,7 +156,7 @@ body.creating-directrix * { cursor: crosshair !important; }
 #infoStyleBtn {
     position: fixed;
     right: 80px;
-    bottom: 108px;
+    bottom: 98px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -184,7 +184,7 @@ body.creating-directrix * { cursor: crosshair !important; }
 #addCommentBtn {
     position: fixed;
     right: 20px;
-    bottom: 108px;
+    bottom: 98px;
     width: 48px;
     height: 48px;
     display: flex;
@@ -212,7 +212,7 @@ body.creating-directrix * { cursor: crosshair !important; }
 #infoStylePanel {
     position: fixed;
     right: 20px;
-    bottom: 174px;
+    bottom: 164px;
     width: 300px;
     max-width: calc(100vw - 40px);
     z-index: 999;
@@ -244,7 +244,7 @@ body.creating-directrix * { cursor: crosshair !important; }
 #commentEditPanel {
     position: fixed;
     right: 20px;
-    bottom: 172px;
+    bottom: 162px;
     width: 300px;
     max-width: calc(100vw - 40px);
     z-index: 999;

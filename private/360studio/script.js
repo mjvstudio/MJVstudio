@@ -4426,7 +4426,7 @@ async function init() {
     fileBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         const open = !fileMenu.classList.contains('enabled');
-        if (open) { closeAllPanels(); placeFileMenu(); }
+        if (open) closeAllPanels();
         fileMenu.classList.toggle('enabled', open);
         fileBtn.classList.toggle('enabled', open);
     });
@@ -4436,7 +4436,6 @@ async function init() {
             fileMenu.classList.remove('enabled'); fileBtn?.classList.remove('enabled');
         }
     });
-    window.addEventListener('resize', () => { if (fileMenu?.classList.contains('enabled')) placeFileMenu(); });
     initBarTips();
     window.addEventListener('resize', onWindowResize);
     window.addEventListener('keydown', (e) => {
@@ -4475,26 +4474,16 @@ init();
 
 
 // ==========================================
-// v1.5.1: MENÚ ARCHIVO EN FILA Y NOMBRES DE LOS BOTONES
+// v1.5.2: MENÚ ARCHIVO EN FILA Y NOMBRES DE LOS BOTONES
 // ==========================================
-// El menú Archivo sale como una fila de botones cuadrados justo encima del botón Archivo
-function placeFileMenu() {
-    const btn = document.getElementById('fileBtn'), menu = document.getElementById('fileMenu');
-    if (!btn || !menu) return;
-    const r = btn.getBoundingClientRect();
-    const w = menu.offsetWidth || 0, max = innerWidth - 10 - w;
-    menu.style.left = Math.max(10, Math.min(r.left, max)) + 'px';
-    menu.style.bottom = (innerHeight - r.top + 40) + 'px';
-}
-
-// Nombre del botón: sube suave desde el botón con una línea fina, en vez del cartel negro del navegador
+// Nombre del botón: aparece suave justo encima del botón, en vez del cartel negro del navegador
 const TIP_SEL = '.bar-btn, .file-item, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
 function initBarTips() {
     const tip = document.createElement('div');
     tip.id = 'barTip';
-    tip.innerHTML = '<span class="bt-line"></span><span class="bt-label"></span>';
+    tip.innerHTML = '<span class="bt-label"></span>';
     document.body.appendChild(tip);
-    const label = tip.querySelector('.bt-label'), line = tip.querySelector('.bt-line');
+    const label = tip.querySelector('.bt-label');
     let current = null, timer = 0;
     const hide = () => { clearTimeout(timer); current = null; tip.classList.remove('show'); };
     const show = (el) => {
@@ -4509,7 +4498,7 @@ function initBarTips() {
         tip.classList.toggle('down', down);
         const cx = r.left + r.width / 2;
         tip.style.left = cx + 'px';
-        tip.style.top = (down ? r.bottom + 7 : r.top - 7) + 'px';
+        tip.style.top = (down ? r.bottom + 6 : r.top - 6) + 'px';
         // el texto se corre para no salir de la pantalla; la línea queda centrada en el botón
         const lw = label.offsetWidth;
         let shift = 0;
