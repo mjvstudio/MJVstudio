@@ -3260,8 +3260,6 @@ body.viewer #waBtn.on, body.presentation #waBtn.on { display: flex; }
 #fileMenu .file-item svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 #fileMenu .drive-item { display: none; }
 body.gdrive #fileMenu .drive-item { display: flex; }
-#fileMenu #driveScenesBtn { display: none; }
-body.gdrive-read #fileMenu #driveScenesBtn { display: flex; }
 @media (max-width: 600px) { #fileMenu { right: 10px; bottom: 118px; flex-wrap: wrap-reverse; justify-content: flex-end; max-width: calc(100vw - 20px); } }
 
 /* Nombre del botón: una línea fina que sube y el texto que aparece al final */
@@ -3311,3 +3309,7 @@ body.gdrive-read #fileMenu #driveScenesBtn { display: flex; }
 #variantBar .vb-del:hover { opacity: 1; }
 #variantBar .vb-add { border: 1px dashed rgba(255,255,255,.45) !important; color: #fff !important; }
 #variantBar .vb-chip span[contenteditable="true"] { outline: none; border-bottom: 1px solid #fff; cursor: text; }
+
+/* v1.5.6: ventana de Google Drive por encima de todo */
+.picker-dialog-bg { z-index: 2000000 !important; }
+.picker-dialog { z-index: 2000001 !important; }

@@ -443,12 +443,53 @@ async function driveSignInIfNeeded() {
 async function saveProjectToDrive() {
     if (!projectData.scenes.length) { showMessage('El proyecto no tiene escenas', 2500); return; }
     if (!await driveSignInIfNeeded()) return;
+    const cur = projectData.drive || {};
+    let where = cur.parentName || 'tu Drive';
+    // la primera vez elegís en qué carpeta de Drive se guarda
+    if (!cur.folderId) {
+        let folder;
+        try { folder = await Drive.pickDriveFolder('Elegí dónde guardar el proyecto'); }
+        catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+        if (!folder) return;
+        projectData.drive = { ...cur, parentId: folder.id, parentName: folder.title };
+        where = folder.title;
+    }
     projectData.drive = { ...(projectData.drive || {}), autosync: true };
     driveDirty = true;
-    showMessage('Guardando en tu Google Drive ("MJV 360 Studio - Proyectos guardados")…', 4000);
+    showMessage(`Guardando en Drive → ${where} / ${projectData.name || 'Proyecto'}…`, 4000);
     await runDriveSync();
     if (document.getElementById('driveStatus')?.dataset.state === 'saved') showMessage('Guardado en Drive ✓ · desde ahora se guarda solo', 4000);
 }
+// Cargar escenas desde una carpeta de Drive: se elige la carpeta y se importa igual que desde la compu
+async function loadScenesFromDrive() {
+    if (readOnly) return;
+    let folder;
+    try { folder = await Drive.pickDriveFolder('Elegí la carpeta con las escenas'); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!folder) return;
+    openAddScenesModal();
+    setAddScenesMode('project');
+    const progressEl = document.getElementById('asScenesProgress');
+    const fillEl = document.getElementById('asScenesProgressFill');
+    const statusEl = document.getElementById('asScenesStatus');
+    progressEl.style.display = '';
+    try {
+        const files = await Drive.loadDriveFolderImages(folder, (p, msg) => { fillEl.style.width = `${Math.round(p * 100)}%`; statusEl.textContent = msg; });
+        progressEl.style.display = 'none';
+        // carpetas con las 6 caras (como las del Studio): se añaden solas
+        await processProjectFolder(files);
+        if (!detectedScenes.length) {
+            // imágenes 360° sueltas: se muestran para revisar y tocar Añadir
+            setAddScenesMode('equirect');
+            await processImageFiles(files, 'asEquirectPreview');
+        }
+    } catch (e) {
+        console.error(e);
+        progressEl.style.display = 'none';
+        showMessage(Drive.driveErrorText(e), 5000);
+    }
+}
+
 async function openProjectFromDrive() {
     if (!await driveSignInIfNeeded()) return;
     let items;
@@ -4251,6 +4292,7 @@ async function init() {
     if (Drive.canSaveToDrive?.()) document.body.classList.add('gdrive');
     document.getElementById('driveSaveBtn')?.addEventListener('click', saveProjectToDrive);
     document.getElementById('driveOpenBtn')?.addEventListener('click', openProjectFromDrive);
+    document.getElementById('driveScenesBtn')?.addEventListener('click', loadScenesFromDrive);
     document.getElementById('driveStatus')?.addEventListener('click', async (e) => {
         if (e.currentTarget.dataset.state !== 'connect') return;
         if (await driveSignInIfNeeded()) { driveDirty = true; runDriveSync(); }

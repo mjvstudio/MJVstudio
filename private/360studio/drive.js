@@ -2,14 +2,14 @@
 // GOOGLE DRIVE — guardar y abrir los proyectos del Studio
 // ==========================================
 // En TU WEB (mjvstudio.com) cada integrante entra con su cuenta de Google (ventana de Google).
-// El Studio solo ve y toca los archivos que crea él mismo (permiso drive.file).
+// Puede ver tus carpetas para cargar escenas, pero solo modifica lo que crea él mismo.
 // Necesita el "ID de cliente" de Google en google-config.js (ver instrucciones ahí).
 
 const FOLDER = 'application/vnd.google-apps.folder';
 let mode = null;          // 'google' cuando está configurado
 let gToken = null, gTokenExp = 0, gClient = null;
-// drive.file: solo los archivos que crea el Studio (los proyectos guardados)
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// readonly: ver tus carpetas para cargar escenas · file: guardar los proyectos (solo toca lo que crea el Studio)
+const SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 
 const gcfg = () => window.MJV_GOOGLE || {};
 export const googleConfigured = () => !!(gcfg().clientId && /apps\.googleusercontent\.com$/.test(gcfg().clientId));
@@ -31,6 +31,47 @@ function loadGsi() {
         s.onload = () => res();
         s.onerror = () => rej({ code: 'gsi_failed' });
         document.head.appendChild(s);
+    });
+}
+
+// Ventana de Google Drive para elegir una carpeta (Google Picker API habilitada en Google Cloud)
+function loadGapiPicker() {
+    if (window.google?.picker) return Promise.resolve();
+    return new Promise((res, rej) => {
+        const go = () => window.gapi.load('picker', { callback: res, onerror: () => rej({ code: 'picker_failed' }) });
+        if (window.gapi?.load) return go();
+        const s = document.createElement('script');
+        s.src = 'https://apis.google.com/js/api.js';
+        s.async = true;
+        s.onload = go;
+        s.onerror = () => rej({ code: 'picker_failed' });
+        document.head.appendChild(s);
+    });
+}
+export async function pickDriveFolder(title = 'Elegí una carpeta') {
+    if (mode !== 'google') throw { code: 'picker_failed' };
+    if (!googleSignedIn()) await googleSignIn();
+    await loadGapiPicker();
+    const P = google.picker;
+    return new Promise((resolve) => {
+        const mine = new P.DocsView(P.ViewId.FOLDERS).setParent('root').setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Mi unidad');
+        const shared = new P.DocsView(P.ViewId.FOLDERS).setOwnedByMe(false).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Compartido conmigo');
+        const b = new P.PickerBuilder()
+            .addView(mine).addView(shared)
+            .setOAuthToken(gToken)
+            .setAppId(String(gcfg().clientId).split('-')[0])
+            .setLocale('es')
+            .setTitle(title)
+            .setSize(Math.min(1051, innerWidth - 40), Math.min(650, innerHeight - 60))
+            .setCallback((r) => {
+                const a = r[P.Response.ACTION];
+                if (a === P.Action.PICKED) {
+                    const f = r[P.Response.DOCUMENTS]?.[0];
+                    resolve(f ? { id: f[P.Document.ID], title: f[P.Document.NAME] } : null);
+                } else if (a === P.Action.CANCEL) resolve(null);
+            });
+        if (gcfg().apiKey) b.setDeveloperKey(gcfg().apiKey);
+        b.build().setVisible(true);
     });
 }
 
@@ -87,6 +128,8 @@ export function driveErrorText(e) {
     if (c === 'gsi_failed') return 'No se pudo abrir el inicio de sesión de Google (revisá la conexión o un bloqueador).';
     if (c === 'server_unavailable') return 'Google Drive no responde ahora. Probá en unos segundos.';
     if (c === 'drive_conflict') return 'Este proyecto se guardó en Drive desde otro lado. Abrilo de nuevo desde Drive o guardalo igual.';
+    if (c === 'picker_failed') return 'No se pudo abrir la ventana de Google Drive.';
+    if (c === 'no_images') return 'Esa carpeta no tiene imágenes.';
     if (c === 'not_found') return 'No se encontró el archivo en Drive.';
     return 'No se pudo leer Google Drive.';
 }
@@ -95,10 +138,46 @@ const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 
 // ==========================================
+// CARGAR ESCENAS DESDE UNA CARPETA DE DRIVE
+// ==========================================
+// Devuelve File[] con webkitRelativePath "<Carpeta>/<sub>/<archivo>", igual que al elegir
+// la carpeta en la compu, así se usa el mismo proceso de importación.
+const isImg = f => /^image\/(jpeg|png|webp)$/.test(f.mimeType || '') || /\.(jpe?g|png|webp)$/i.test(f.title || '');
+export async function loadDriveFolderImages(folder, onProgress = () => {}) {
+    onProgress(0, 'Leyendo la carpeta en Drive…');
+    const picks = [];
+    const walk = async (id, path, depth) => {
+        const items = await gList(`'${q(id)}' in parents and trashed = false`);
+        for (const f of items) {
+            if (f.mimeType === FOLDER) { if (depth < 4 && !/^[._]/.test(f.title)) await walk(f.id, `${path}/${f.title}`, depth + 1); }
+            else if (isImg(f)) picks.push({ f, path: `${path}/${f.title}` });
+            if (picks.length >= 400) return;
+        }
+    };
+    await walk(folder.id, folder.title || 'Drive', 0);
+    if (!picks.length) throw { code: 'no_images' };
+    const files = new Array(picks.length);
+    let i = 0, done = 0;
+    const worker = async () => {
+        while (i < picks.length) {
+            const k = i++;
+            const { f, path } = picks[k];
+            const blob = await greq(`${GAPI}/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`, { as: 'blob' });
+            const file = new File([blob], f.title, { type: f.mimeType || blob.type || '', lastModified: Date.parse(f.modifiedTime) || Date.now() });
+            Object.defineProperty(file, 'webkitRelativePath', { value: path });
+            files[k] = file;
+            onProgress(++done / picks.length, `Bajando de Drive ${done}/${picks.length}…`);
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return files;
+}
+
+// ==========================================
 // GUARDAR PROYECTOS EN DRIVE (solo en tu web, con la cuenta de Google)
 // ==========================================
-// Mi unidad / "MJV 360 Studio - Proyectos guardados" / <Proyecto> / proyecto.mjv360.json + imágenes
-// meta (projectData.drive) = { folderId, jsonId, modified, assets: { ruta: fileId } }
+// <carpeta que elegís> / <Proyecto> / proyecto.mjv360.json + imágenes
+// meta (projectData.drive) = { parentId, parentName, folderId, jsonId, modified, assets: { ruta: fileId } }
 const UP = 'https://www.googleapis.com/upload/drive/v3/files';
 const uploaded = new Map();    // ruta -> blob ya subido en esta sesión
 
@@ -133,8 +212,9 @@ export const canSaveToDrive = () => mode === 'google';
 // Sube lo que cambió y el JSON. Si alguien guardó desde otro lado, avisa en vez de pisarlo.
 export async function saveToDrive(data, blobs, meta, { force = false, onProgress = () => {} } = {}) {
     if (!meta.folderId) {
-        const root = (await byProp('mjv360', 'root'))[0] || await gFolder('MJV 360 Studio - Proyectos guardados', undefined, { mjv360: 'root' });
-        meta.folderId = (await gFolder(data.name || 'Proyecto', [root.id], { mjv360: 'project' })).id;
+        const parent = meta.parentId ||
+            ((await byProp('mjv360', 'root'))[0] || await gFolder('MJV 360 Studio - Proyectos guardados', undefined, { mjv360: 'root' })).id;
+        meta.folderId = (await gFolder(data.name || 'Proyecto', [parent], { mjv360: 'project' })).id;
         meta.assets = {};
     }
     meta.assets = meta.assets || {};
