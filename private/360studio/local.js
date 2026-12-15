@@ -38,7 +38,7 @@ export async function save(pid, data, blobs) {
     const tx = db.transaction(['projects', 'images'], 'readwrite');
     const end = done(tx);
     tx.objectStore('projects').put({
-        pid, name: data.name || 'Sin nombre', scenes: data.scenes.length,
+        pid, name: data.name || 'Sin nombre', scenes: data.scenes.length, driveJson: data.drive?.jsonId || null,
         updatedAt: new Date().toISOString(), data: JSON.parse(JSON.stringify(data))
     });
     const images = tx.objectStore('images');
@@ -65,7 +65,7 @@ export async function load(pid) {
 
 export async function list() {
     const all = await ask(db.transaction('projects').objectStore('projects').getAll());
-    return all.map(({ pid, name, scenes, updatedAt }) => ({ pid, name, scenes, updatedAt }))
+    return all.map(({ pid, name, scenes, updatedAt, driveJson }) => ({ pid, name, scenes, updatedAt, driveJson }))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

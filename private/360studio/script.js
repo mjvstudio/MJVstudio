@@ -208,6 +208,7 @@ export function showMessage(msg, duration = 2000) {
 function saveToLocalStorage() {
     if (!projectData || readOnly) return;
     recordHistory();
+    if (projectData.drive?.autosync) driveDirty = true;
     lastLocalEdit = Date.now();
     if (Cloud.isCloud()) {
         Cloud.scheduleProjectSave(currentProjectId, projectData);
@@ -252,19 +253,14 @@ function flushLocalSave() {
     localPending = false;
     if (!localPid) localPid = Local.newId();
     const pid = localPid, data = JSON.parse(JSON.stringify(projectData));
-    // Solo las imágenes de escenas y planos que siguen en el proyecto
-    const blobs = {};
-    const bases = data.scenes.map(s => `project/${s.id}/`);
-    const levels = new Set((data.levels || []).map(l => `project/niveles/${l}`));
-    for (const [path, blob] of Object.entries(sceneImageBlobs)) {
-        if (levels.has(path) || bases.some(b => path.startsWith(b))) blobs[path] = blob;
-    }
+    const blobs = projectBlobs(data);
     localChain = localChain.then(async () => {
         try {
             await Local.save(pid, data, blobs);
             store.set('mjv_lastLocalProject', pid);
             localChannel?.postMessage({ pid });
             if (pid === localPid && !localPending) setLocalStatus('saved', 'Guardado en este navegador ✓');
+            scheduleDriveSync();
         } catch (e) {
             console.error(e);
             if (pid === localPid) localPending = true;
@@ -354,6 +350,7 @@ function applyHistory(fromStack, toStack, label) {
     const snap = fromStack.pop();
     const curId = projectData.scenes[currentSceneIndex]?.id;
     const data = JSON.parse(snap);
+    data.drive = projectData.drive;   // los datos de Drive no se deshacen
     histApplying = true;
     projectData = normalizeProject(data);
     window.projectData = projectData;
@@ -385,6 +382,119 @@ window.addEventListener('keydown', (e) => {
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); applyHistory(undoStack, redoStack, 'deshacer'); }
     else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); applyHistory(redoStack, undoStack, 'rehacer'); }
 });
+
+// Solo las imágenes de escenas y planos que siguen en el proyecto
+function projectBlobs(data) {
+    const blobs = {};
+    const bases = data.scenes.map(s => `project/${s.id}/`);
+    const levels = new Set((data.levels || []).map(l => `project/niveles/${l}`));
+    for (const [path, blob] of Object.entries(sceneImageBlobs)) {
+        if (levels.has(path) || bases.some(b => path.startsWith(b))) blobs[path] = blob;
+    }
+    return blobs;
+}
+
+// ==========================================
+// GUARDADO EN GOOGLE DRIVE (además del navegador)
+// ==========================================
+let driveDirty = false, driveTimer = null, driveBusy = false;
+function setDriveStatus(state, text) {
+    const el = document.getElementById('driveStatus');
+    if (!el) return;
+    el.dataset.state = state || '';
+    el.textContent = text || '';
+    el.title = state === 'connect' ? 'Tocá para entrar con Google y seguir guardando en Drive' : '';
+}
+function scheduleDriveSync(delay = 3000) {
+    if (!Drive.canSaveToDrive?.() || !projectData?.drive?.autosync || !driveDirty) return;
+    clearTimeout(driveTimer);
+    driveTimer = setTimeout(() => runDriveSync(), delay);
+}
+async function runDriveSync(force = false) {
+    if (!projectData?.drive?.autosync) return;
+    if (driveBusy) { scheduleDriveSync(2000); return; }
+    if (!Drive.googleSignedIn()) { setDriveStatus('connect', 'Drive: tocá para conectar'); return; }
+    driveBusy = true;
+    const project = projectData, meta = project.drive;
+    const data = JSON.parse(JSON.stringify(project));
+    delete data.drive;
+    driveDirty = false;
+    try {
+        await Drive.saveToDrive(data, projectBlobs(data), meta, { force, onProgress: t => setDriveStatus('pending', t) });
+        if (projectData === project) { localPending = true; scheduleLocalSave(); }   // guardar los ids de Drive (sin volver a subir)
+        setDriveStatus('saved', 'Drive ✓');
+    } catch (e) {
+        console.warn(e);
+        if (projectData === project) driveDirty = true;
+        if (e?.code === 'google_signin') setDriveStatus('connect', 'Drive: tocá para conectar');
+        else if (e?.code === 'drive_conflict') {
+            setDriveStatus('error', 'Drive: cambiado desde otro lado');
+            const ok = await uiAsk({ title: 'Cambios en Drive', text: 'Este proyecto se guardó en Drive desde otra compu o por otra persona después de que lo abriste. ¿Guardar tu versión encima? (Si no, abrilo de nuevo desde Archivo → Abrir desde Google Drive.)', okLabel: 'Guardar mi versión', danger: true });
+            if (ok) { driveBusy = false; return runDriveSync(true); }
+        } else setDriveStatus('error', 'Drive: no se pudo guardar');
+    } finally { driveBusy = false; }
+    if (driveDirty && projectData === project) scheduleDriveSync(5000);
+}
+async function driveSignInIfNeeded() {
+    if (Drive.googleSignedIn()) return true;
+    try { await Drive.googleSignIn(); return true; }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return false; }
+}
+async function saveProjectToDrive() {
+    if (!projectData.scenes.length) { showMessage('El proyecto no tiene escenas', 2500); return; }
+    if (!await driveSignInIfNeeded()) return;
+    projectData.drive = { ...(projectData.drive || {}), autosync: true };
+    driveDirty = true;
+    showMessage('Guardando en tu Google Drive ("MJV 360 Studio - Proyectos guardados")…', 4000);
+    await runDriveSync();
+    if (document.getElementById('driveStatus')?.dataset.state === 'saved') showMessage('Guardado en Drive ✓ · desde ahora se guarda solo', 4000);
+}
+async function openProjectFromDrive() {
+    if (!await driveSignInIfNeeded()) return;
+    let items;
+    try { items = await Drive.listDriveProjects(); } catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'pm-modal open ui-ask';
+    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:520px">
+        <div class="pm-modal-header"><span>Abrir desde Google Drive</span><div class="pm-modal-close">&times;</div></div>
+        <div class="pm-modal-body"><ul class="dv-list"></ul><div class="pm-actions"><div class="pm-btn pm-btn--secondary dv-cancel">Cancelar</div></div></div></div>`;
+    const ul = wrap.querySelector('.dv-list');
+    if (!items.length) ul.innerHTML = '<li class="dv-empty">Todavía no hay proyectos guardados en Drive. Usá Archivo → Guardar en Google Drive.</li>';
+    const close = () => { wrap.remove(); window.enableCameraDrag?.(); };
+    items.forEach(it => {
+        const li = document.createElement('li');
+        const d = new Date(it.modifiedTime);
+        li.innerHTML = '<b></b><span></span>';
+        li.querySelector('b').textContent = it.name;
+        li.querySelector('span').textContent = `${it.scenes} escena${it.scenes === 1 ? '' : 's'} · ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${it.by ? ' · ' + it.by : ''}`;
+        li.addEventListener('click', async () => {
+            close();
+            await flushLocalSave();
+            try {
+                const { data, blobs } = await Drive.openFromDrive(it.id, t => showMessage(t, 0));
+                const same = localOn() ? (await Local.list()).find(p => p.driveJson === it.id) : null;
+                localPaused = true;
+                clearBlobs();
+                Object.assign(sceneImageBlobs, blobs);
+                localPid = same ? same.pid : null;
+                localStale = false;
+                data.drive.autosync = true;
+                applyProject(data, 0);
+                localPaused = false;
+                driveDirty = false;
+                localPending = true;
+                scheduleLocalSave();
+                setDriveStatus('saved', 'Drive ✓');
+                showMessage(`"${it.name}" abierto desde Drive ✓`, 3000);
+            } catch (e) { localPaused = false; console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+        });
+        ul.appendChild(li);
+    });
+    wrap.querySelector('.pm-modal-close').addEventListener('click', close);
+    wrap.querySelector('.dv-cancel').addEventListener('click', close);
+    document.body.appendChild(wrap);
+    window.disableCameraDrag?.();
+}
 
 function normalizeProject(p) {
     p.scenes = p.scenes || [];
@@ -2953,6 +3063,7 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
     // data.js sin el mapa de la nube (es interno de esta instalación)
     const exportData = JSON.parse(JSON.stringify(projectData));
     delete exportData.assetMap;
+    delete exportData.drive;
     zip.file(prefix + 'indice de escenas.txt', projectData.scenes.map((s, i) => `${i + 1}. ${s.name || s.id}  →  carpeta project/${s.id}`).join('\r\n') + '\r\n');
     zip.file(prefix + 'data.js', `var APP_DATA = ${JSON.stringify(exportData, null, 4)};\n`);
 
@@ -3698,6 +3809,8 @@ function parseDataJs(text) {
 // Reemplaza el proyecto abierto y redibuja todo el Studio
 function applyProject(data, sceneIdx = 0) {
     setTimeout(updateContactButton, 0);
+    driveDirty = false;
+    setTimeout(() => setDriveStatus(data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'saved' : 'connect') : '', data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'Drive ✓' : 'Drive: tocá para conectar') : ''), 0);
     projectData = normalizeProject(data);
     window.projectData = projectData;
     resetHistory();
@@ -4307,6 +4420,14 @@ async function init() {
         gyroBtn.classList.add('available');
         gyroBtn.addEventListener('click', toggleGyro);
     }
+    // Google Drive (solo en tu web, con el ID de Google configurado)
+    if (Drive.canSaveToDrive?.()) document.body.classList.add('gdrive');
+    document.getElementById('driveSaveBtn')?.addEventListener('click', saveProjectToDrive);
+    document.getElementById('driveOpenBtn')?.addEventListener('click', openProjectFromDrive);
+    document.getElementById('driveStatus')?.addEventListener('click', async (e) => {
+        if (e.currentTarget.dataset.state !== 'connect') return;
+        if (await driveSignInIfNeeded()) { driveDirty = true; runDriveSync(); }
+    });
     // Menú Archivo
     const fileBtn = document.getElementById('fileBtn'), fileMenu = document.getElementById('fileMenu');
     fileBtn?.addEventListener('click', (e) => {

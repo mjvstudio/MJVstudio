@@ -25,5 +25,5 @@
    de LECTURA: el Studio no modifica ni borra nada de tu Drive.
    ===================================================================== */
 window.MJV_GOOGLE = {
-    clientId: ''   // ← ej. '1234567890-abc123.apps.googleusercontent.com'
+    clientId: '883634123151-ueme50mvtsp13r50t4o2ff51b71lhs19.apps.googleusercontent.com'   // ← ej. '1234567890-abc123.apps.googleusercontent.com'
 };

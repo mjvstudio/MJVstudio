@@ -16,7 +16,8 @@ let MAX_X4_BYTES = 9 * 1024 * 1024;   // por el conector de Claude; directo con 
 let mcp = null;
 let mode = null;          // 'claude' | 'google'
 let gToken = null, gTokenExp = 0, gClient = null;
-const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+// readonly: leer las carpetas del bridge · file: guardar los proyectos (solo toca lo que crea el Studio)
+const SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 
 const gcfg = () => window.MJV_GOOGLE || {};
 export const googleConfigured = () => !!(gcfg().clientId && /apps\.googleusercontent\.com$/.test(gcfg().clientId));
@@ -101,6 +102,8 @@ export function driveErrorText(e) {
     if (c === 'not_in_manifest' || c === 'approval_required') return 'Hace falta permitir el acceso a Google Drive para esta página.';
     if (c === 'selection_required') return 'Elegí cuál cuenta de Google Drive usar (aviso de Claude) y probá de nuevo.';
     if (c === 'server_unavailable') return 'Google Drive no responde ahora. Probá en unos segundos.';
+    if (c === 'drive_conflict') return 'Este proyecto se guardó en Drive desde otro lado. Abrilo de nuevo desde Drive o guardalo igual.';
+    if (c === 'not_found') return 'No se encontró el archivo en Drive.';
     return 'No se pudo leer Google Drive.';
 }
 
@@ -227,4 +230,113 @@ export async function loadProjectFolder(folder, onProgress = () => {}) {
     };
     await Promise.all([worker(), worker(), worker()]);
     return files;
+}
+
+
+// ==========================================
+// GUARDAR PROYECTOS EN DRIVE (solo en tu web, con la cuenta de Google)
+// ==========================================
+// Mi unidad / "MJV 360 Studio - Proyectos guardados" / <Proyecto> / proyecto.mjv360.json + imágenes
+// meta (projectData.drive) = { folderId, jsonId, modified, assets: { ruta: fileId } }
+const UP = 'https://www.googleapis.com/upload/drive/v3/files';
+const uploaded = new Map();    // ruta -> blob ya subido en esta sesión
+
+async function greq(url, { method = 'GET', headers = {}, body = null, as = 'json' } = {}) {
+    if (!googleSignedIn()) throw { code: 'google_signin' };
+    const r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + gToken, ...headers } });
+    if (r.status === 401) { gToken = null; throw { code: 'google_signin' }; }
+    if (r.status === 404) throw { code: 'not_found' };
+    if (r.status === 403) throw { code: 'google_forbidden' };
+    if (!r.ok) throw { code: 'server_unavailable' };
+    if (as === 'none' || r.status === 204) return null;
+    return as === 'blob' ? r.blob() : r.json();
+}
+async function gUpload({ id, name, parents, appProperties, blob, mime }) {
+    const meta = id ? {} : { name, parents, appProperties, mimeType: mime };
+    if (id && appProperties) meta.appProperties = appProperties;
+    const b = 'mjv' + Math.random().toString(36).slice(2);
+    const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, blob, `\r\n--${b}--`]);
+    return greq(`${UP}${id ? '/' + encodeURIComponent(id) : ''}?uploadType=multipart&fields=id,modifiedTime`, {
+        method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body
+    });
+}
+async function gFolder(name, parents, appProperties) {
+    return greq(`${GAPI}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, parents, appProperties, mimeType: FOLDER }) });
+}
+const byProp = (k, v) => gList(`appProperties has { key='${k}' and value='${q(v)}' } and trashed = false`, 200);
+const mimeOf = p => /\.png$/i.test(p) ? 'image/png' : /\.webp$/i.test(p) ? 'image/webp' : 'image/jpeg';
+
+export const canSaveToDrive = () => mode === 'google';
+
+// Sube lo que cambió y el JSON. Si alguien guardó desde otro lado, avisa en vez de pisarlo.
+export async function saveToDrive(data, blobs, meta, { force = false, onProgress = () => {} } = {}) {
+    if (!meta.folderId) {
+        const root = (await byProp('mjv360', 'root'))[0] || await gFolder('MJV 360 Studio - Proyectos guardados', undefined, { mjv360: 'root' });
+        meta.folderId = (await gFolder(data.name || 'Proyecto', [root.id], { mjv360: 'project' })).id;
+        meta.assets = {};
+    }
+    meta.assets = meta.assets || {};
+    if (meta.jsonId && !force) {
+        try {
+            const cur = await greq(`${GAPI}/${encodeURIComponent(meta.jsonId)}?fields=modifiedTime,trashed`);
+            if (cur.trashed) { meta.jsonId = null; }
+            else if (meta.modified && cur.modifiedTime !== meta.modified) throw { code: 'drive_conflict' };
+        } catch (e) { if (e.code === 'not_found') meta.jsonId = null; else throw e; }
+    }
+    const paths = Object.keys(blobs);
+    const todo = paths.filter(p => !meta.assets[p] || uploaded.get(p) !== blobs[p]);
+    let n = 0;
+    for (const p of todo) {
+        onProgress(`Subiendo a Drive ${++n}/${todo.length}…`);
+        let r;
+        try { r = await gUpload({ id: meta.assets[p], name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.folderId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
+        catch (e) { if (e.code !== 'not_found') throw e; r = await gUpload({ name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.folderId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
+        meta.assets[p] = r.id;
+        uploaded.set(p, blobs[p]);
+    }
+    for (const p of Object.keys(meta.assets)) {
+        if (blobs[p]) continue;
+        greq(`${GAPI}/${encodeURIComponent(meta.assets[p])}`, { method: 'DELETE', as: 'none' }).catch(() => {});
+        delete meta.assets[p];
+    }
+    onProgress('Guardando en Drive…');
+    const json = new Blob([JSON.stringify({ ...data, drive: { ...meta } })], { type: 'application/json' });
+    const r = await gUpload({ id: meta.jsonId, name: 'proyecto.mjv360.json', parents: [meta.folderId],
+        appProperties: { mjv360: 'json', proyecto: String(data.name || 'Proyecto').slice(0, 100), escenas: String(data.scenes.length) }, blob: json, mime: 'application/json' });
+    meta.jsonId = r.id;
+    meta.modified = r.modifiedTime;
+    return meta;
+}
+
+export async function listDriveProjects() {
+    const q2 = encodeURIComponent(`appProperties has { key='mjv360' and value='json' } and trashed = false`);
+    const r = await greq(`${GAPI}?q=${q2}&pageSize=200&orderBy=modifiedTime desc&fields=${encodeURIComponent('files(id,modifiedTime,appProperties,lastModifyingUser(displayName))')}`);
+    return (r.files || []).map(f => ({ id: f.id, modifiedTime: f.modifiedTime, name: f.appProperties?.proyecto || 'Proyecto',
+        scenes: +f.appProperties?.escenas || 0, by: f.lastModifyingUser?.displayName || '' }));
+}
+export async function driveProjectInfo(id) {
+    return greq(`${GAPI}/${encodeURIComponent(id)}?fields=id,modifiedTime,appProperties,lastModifyingUser(displayName)`);
+}
+export async function openFromDrive(jsonId, onProgress = () => {}) {
+    onProgress('Bajando el proyecto de Drive…');
+    const data = await greq(`${GAPI}/${encodeURIComponent(jsonId)}?alt=media`);
+    const info = await greq(`${GAPI}/${encodeURIComponent(jsonId)}?fields=modifiedTime`);
+    const meta = data.drive || {};
+    meta.jsonId = jsonId;
+    meta.modified = info.modifiedTime;
+    data.drive = meta;
+    const list = Object.entries(meta.assets || {});
+    const blobs = {};
+    let i = 0, done = 0;
+    const worker = async () => {
+        while (i < list.length) {
+            const [p, id] = list[i++];
+            try { blobs[p] = await greq(`${GAPI}/${encodeURIComponent(id)}?alt=media`, { as: 'blob' }); uploaded.set(p, blobs[p]); }
+            catch (e) { if (e.code !== 'not_found') throw e; }
+            onProgress(`Bajando imágenes ${++done}/${list.length}…`);
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { data, blobs };
 }
