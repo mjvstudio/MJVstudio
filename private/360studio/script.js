@@ -395,7 +395,94 @@ function initThree() {
     window.THREE = THREE;
 }
 
+// ==========================================
+// LÍMITE DE GIRO POR ESCENA
+// ==========================================
+// scene.yawLimit = { on, left, right }: yaw de la cámara mirando al borde izquierdo y al derecho.
+// Girar a la izquierda sube el yaw, así que lo permitido va de "right" subiendo hasta "left".
+const TAU = Math.PI * 2;
+const mod2pi = a => ((a % TAU) + TAU) % TAU;
+let yawLimitEditing = false;   // con el panel abierto se puede girar libre para marcar
+
+function limitWidth(l) { return mod2pi(l.left - l.right); }
+
+function clampYaw() {
+    const l = projectData?.scenes?.[currentSceneIndex]?.yawLimit;
+    if (yawLimitEditing || !l?.on || !Number.isFinite(l.left) || !Number.isFinite(l.right)) return;
+    const w = limitWidth(l), d = mod2pi(cameraYaw - l.right);
+    if (d <= w) return;
+    // fuera del rango: al borde más cercano, sin saltar de vuelta entera
+    if (d - w < TAU - d) cameraYaw -= d - w;
+    else cameraYaw += TAU - d;
+}
+
+function syncYawLimitPanel() {
+    const panel = document.getElementById('yawLimitPanel');
+    if (!panel?.classList.contains('enabled')) return;
+    const s = projectData.scenes[currentSceneIndex];
+    const l = s?.yawLimit || {};
+    document.getElementById('yawLimitScene').textContent = s ? (s.name || s.id) : 'Sin escena';
+    document.getElementById('yawLimitToggle').classList.toggle('active', !!l.on);
+    const hasL = Number.isFinite(l.left), hasR = Number.isFinite(l.right);
+    document.getElementById('yawLimitLeft').classList.toggle('done', hasL);
+    document.getElementById('yawLimitRight').classList.toggle('done', hasR);
+    const info = document.getElementById('yawLimitInfo');
+    if (hasL && hasR) {
+        const deg = Math.round(limitWidth(l) * 180 / Math.PI);
+        info.textContent = `Se puede girar ${deg}°` + (deg > 270 ? ' · ¿marcaste los lados al revés?' : '');
+    } else info.textContent = hasL ? 'Falta marcar la derecha' : hasR ? 'Falta marcar la izquierda' : 'Todavía no hay bordes marcados';
+}
+
+function openYawLimitPanel(open) {
+    const panel = document.getElementById('yawLimitPanel');
+    const btn = document.getElementById('yawLimitBtn');
+    if (!panel) return;
+    panel.classList.toggle('enabled', open);
+    btn?.classList.toggle('enabled', open);
+    yawLimitEditing = open;
+    if (open) syncYawLimitPanel();
+    else updateCameraRotation();   // al cerrar se aplica el límite
+}
+
+function initYawLimitPanel() {
+    const panel = document.getElementById('yawLimitPanel');
+    if (!panel) return;
+    document.getElementById('yawLimitBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (readOnly || !projectData.scenes.length) { showMessage('Primero añadí una escena', 2000); return; }
+        openYawLimitPanel(!panel.classList.contains('enabled'));
+    });
+    document.getElementById('yawLimitClose')?.addEventListener('click', () => openYawLimitPanel(false));
+    const mark = (side) => {
+        const s = projectData.scenes[currentSceneIndex];
+        if (!s || readOnly) return;
+        s.yawLimit = { ...(s.yawLimit || {}), [side]: cameraYaw };
+        if (Number.isFinite(s.yawLimit.left) && Number.isFinite(s.yawLimit.right)) s.yawLimit.on = true;
+        saveToLocalStorage();
+        syncYawLimitPanel();
+    };
+    document.getElementById('yawLimitLeft')?.addEventListener('click', () => mark('left'));
+    document.getElementById('yawLimitRight')?.addEventListener('click', () => mark('right'));
+    document.getElementById('yawLimitToggle')?.addEventListener('click', () => {
+        const s = projectData.scenes[currentSceneIndex];
+        if (!s || readOnly) return;
+        const l = s.yawLimit || {};
+        if (!l.on && !(Number.isFinite(l.left) && Number.isFinite(l.right))) { showMessage('Marcá primero los dos bordes', 2500); return; }
+        s.yawLimit = { ...l, on: !l.on };
+        saveToLocalStorage();
+        syncYawLimitPanel();
+    });
+    document.getElementById('yawLimitClear')?.addEventListener('click', () => {
+        const s = projectData.scenes[currentSceneIndex];
+        if (!s || readOnly) return;
+        delete s.yawLimit;
+        saveToLocalStorage();
+        syncYawLimitPanel();
+    });
+}
+
 function updateCameraRotation() {
+    clampYaw();
     cameraPitch = Math.max(-Math.PI/2 + 0.01, Math.min(Math.PI/2 - 0.01, cameraPitch));
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(cameraPitch, cameraYaw, 0, 'YXZ'));
     camera.quaternion.copy(quat);
@@ -513,7 +600,7 @@ async function resolveFaceUrls(base) {
 
 function showEmptyState(show) {
     let el = document.getElementById('emptyState');
-    if (!show) { if (el) el.remove(); return; }
+    if (!show || !readOnly) { if (el) el.remove(); return; }   // al editar, la pantalla queda limpia
     if (el) return;
     el = document.createElement('div');
     el.id = 'emptyState';
@@ -1003,7 +1090,7 @@ function populateSceneList() {
             if (window.hideThumbnail) window.hideThumbnail();
         });
         li.addEventListener('click', (e) => {
-            if (e.target === levelSelect || editIcon.contains(e.target) || replaceIcon.contains(e.target)) return;
+            if (e.target === levelSelect || editIcon.contains(e.target) || replaceIcon.contains(e.target) || e.target.closest?.('input')) return;
             closeAllPanels();
             if (window.hideThumbnail) window.hideThumbnail();
             navigateToScene(idx);
@@ -1184,6 +1271,8 @@ function editSceneName(sceneIndex, nameSpan) {
     input.value = currentName;
     input.className = 'scene-list-input';
     nameSpan.replaceWith(input);
+    // el clic para ubicar el cursor no tiene que abrir la escena
+    ['click', 'mousedown', 'pointerdown', 'dblclick'].forEach(t => input.addEventListener(t, e => e.stopPropagation()));
     input.focus();
     input.select();
     let done = false;   // Enter/Escape + blur no deben ejecutar dos veces
@@ -3093,6 +3182,7 @@ function setPresentation(on) {
     if (on) {
         closeAllPanels();
         document.getElementById('settingsPanel')?.classList.remove('enabled');
+        openYawLimitPanel(false);
         showMessage('Modo presentación · tecla Esc o botón ✎ para volver a editar', 3000);
     }
 }
@@ -3157,6 +3247,7 @@ async function init() {
     initCommentSystem();
     initReplaceSceneModal();
     initSettingsPanel();
+    initYawLimitPanel();
 
     if (cloud) {
         Cloud.onSaveStatus((st, msg) => {
@@ -3342,6 +3433,7 @@ function applyInitialView(sceneData, view) {
     camera.fov = Math.max(FOV_MIN, Math.min(FOV_MAX, (params.fov || 1.2) * 50));
     camera.updateProjectionMatrix();
     updateCameraRotation();
+    setTimeout(syncYawLimitPanel, 0);   // el panel muestra la escena nueva
 }
 
 function loadInfoText(sceneId) {

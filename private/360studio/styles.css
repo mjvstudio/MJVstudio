@@ -3029,3 +3029,21 @@ body.local #cloudProjectsSection { display: block; }
     .scene-drag { padding: 10px 4px; }
     .scene-number { font-size: 16px; height: 32px; }
 }
+
+/* ---------- v1.0.2: LÍMITE DE GIRO ---------- */
+#yawLimitPanel {
+    position: fixed; right: 20px; bottom: 90px; width: 320px; max-width: calc(100vw - 40px); z-index: 999;
+    border-radius: 18px; background: rgba(0,0,0,0.6); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+    overflow: hidden; display: none; color: #fff;
+}
+#yawLimitPanel.enabled { display: block; }
+#yawLimitClose { cursor: pointer; font-size: 20px; color: rgba(255,255,255,0.6); }
+#yawLimitPanel .yl-hint { margin: 12px 0; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,0.75); }
+#yawLimitPanel .yl-marks { display: flex; gap: 8px; }
+#yawLimitPanel .yl-marks .pm-btn { flex: 1; border: 0; font: inherit; font-size: 13px; padding: 10px 6px; }
+#yawLimitPanel .yl-marks .pm-btn.done { background: rgba(0,140,60,0.85); color: #fff; }
+#yawLimitPanel .yl-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12.5px; }
+#yawLimitClear { border: 0; border-radius: 8px; padding: 6px 10px; background: rgba(255,255,255,0.12); color: #fff; cursor: pointer; }
+#yawLimitClear:hover { background: rgba(200,0,0,0.85); }
+body.presentation #yawLimitPanel, body.readonly #yawLimitPanel, body.readonly #yawLimitBtn { display: none !important; }
+@media (max-width: 600px) { #yawLimitPanel { bottom: 176px; right: 10px; max-width: calc(100vw - 20px); } }
