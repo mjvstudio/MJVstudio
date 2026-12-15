@@ -3281,3 +3281,43 @@ body.gdrive-read #fileMenu #driveScenesBtn { display: flex; }
 #barTip.down .bt-label { transform: translate(var(--shift), -5px); }
 #barTip.show .bt-label { opacity: 1; transform: translate(var(--shift), 0); }
 @media (hover: none) { #barTip { display: none; } }
+
+/* ---------- v1.5.4: VISTA DE LA ESCENA = 3 BOTONES ---------- */
+#yawLimitPanel.enabled { display: flex !important; }
+#yawLimitPanel {
+    position: fixed; right: 20px; bottom: 98px; width: auto; max-width: none; z-index: 999999; gap: 12px;
+    background: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+    box-shadow: none !important; border-radius: 0; overflow: visible; padding: 0;
+}
+#yawLimitPanel .view-btn {
+    width: 48px; height: 48px; padding: 0; border: 0; border-radius: 12px; cursor: pointer; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    animation: viewBtnIn .25s cubic-bezier(.2,.8,.3,1.2) both; transition: transform .15s, background .15s, color .15s, box-shadow .15s;
+}
+#yawLimitPanel .view-btn:nth-child(2) { animation-delay: .03s; }
+#yawLimitPanel .view-btn:nth-child(1) { animation-delay: .06s; }
+@keyframes viewBtnIn { from { opacity: 0; transform: translateX(14px) scale(.9); } to { opacity: 1; transform: none; } }
+#yawLimitPanel .view-btn:hover { transform: scale(1.08); }
+#yawLimitPanel .view-btn:active { transform: scale(0.95); }
+#yawLimitPanel .view-btn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+/* lado marcado: queda apretado (blanco con el ícono rojo) */
+#yawLimitPanel .view-btn.on { background: #fff; color: #c00000; box-shadow: inset 0 2px 5px rgba(0,0,0,0.35), 0 0 0 2px rgba(200,0,0,0.9); }
+@media (max-width: 600px) { #yawLimitPanel { right: 10px; bottom: 118px; } }
+
+/* versiones: se editan en la barra de arriba mientras la fila Vista está abierta */
+#variantBar.editing button { display: inline-flex; align-items: center; gap: 6px; }
+#variantBar .vb-del { font-style: normal; font-size: 15px; line-height: 1; opacity: .7; padding: 0 0 1px 2px; }
+#variantBar .vb-del:hover { opacity: 1; }
+#variantBar .vb-add { border: 1px dashed rgba(255,255,255,.45) !important; color: #fff !important; }
+#variantBar .vb-chip span[contenteditable="true"] { outline: none; border-bottom: 1px solid #fff; cursor: text; }
+
+/* ---------- v1.5.4: DRIVE CON VENTANA PARA ELEGIR CARPETA ---------- */
+.drive-pick { display: block; text-align: center; padding: 14px; font-size: 15px; }
+.drive-search-box { margin-top: 10px; color: rgba(255,255,255,.7); font-size: 13px; }
+.drive-search-box summary { cursor: pointer; list-style: none; text-align: center; padding: 4px; }
+.drive-search-box summary::-webkit-details-marker { display: none; }
+.drive-search-box summary:hover { color: #fff; text-decoration: underline; }
+.drive-search-box .drive-search { margin-top: 8px; }
+.picker-dialog-bg { z-index: 2000000 !important; }
+.picker-dialog { z-index: 2000001 !important; }

@@ -46,6 +46,50 @@ function loadGsi() {
     });
 }
 
+// Ventana de Google Drive para elegir una carpeta (Google Picker)
+// Necesita la "Google Picker API" habilitada en el proyecto de Google Cloud.
+// La clave de API (apiKey en google-config.js) es opcional; si Google la pide, se agrega ahí.
+function loadGapiPicker() {
+    if (window.google?.picker) return Promise.resolve();
+    return new Promise((res, rej) => {
+        const go = () => window.gapi.load('picker', { callback: res, onerror: () => rej({ code: 'picker_failed' }) });
+        if (window.gapi?.load) return go();
+        const s = document.createElement('script');
+        s.src = 'https://apis.google.com/js/api.js';
+        s.async = true;
+        s.onload = go;
+        s.onerror = () => rej({ code: 'picker_failed' });
+        document.head.appendChild(s);
+    });
+}
+export async function pickDriveFolder() {
+    if (mode !== 'google') throw { code: 'picker_failed' };
+    if (!googleSignedIn()) await googleSignIn();
+    await loadGapiPicker();
+    const P = google.picker;
+    return new Promise((resolve) => {
+        const FOLDER_MIME = 'application/vnd.google-apps.folder';
+        const mine = new P.DocsView(P.ViewId.FOLDERS).setParent('root').setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER_MIME).setLabel('Mi unidad');
+        const shared = new P.DocsView(P.ViewId.FOLDERS).setOwnedByMe(false).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER_MIME).setLabel('Compartido conmigo');
+        const b = new P.PickerBuilder()
+            .addView(mine).addView(shared)
+            .setOAuthToken(gToken)
+            .setAppId(String(gcfg().clientId).split('-')[0])
+            .setLocale('es')
+            .setTitle('Elegí la carpeta del proyecto')
+            .setSize(Math.min(1051, innerWidth - 40), Math.min(650, innerHeight - 60))
+            .setCallback((r) => {
+                const a = r[P.Response.ACTION];
+                if (a === P.Action.PICKED) {
+                    const f = r[P.Response.DOCUMENTS]?.[0];
+                    resolve(f ? { id: f[P.Document.ID], title: f[P.Document.NAME] } : null);
+                } else if (a === P.Action.CANCEL) resolve(null);
+            });
+        if (gcfg().apiKey) b.setDeveloperKey(gcfg().apiKey);
+        b.build().setVisible(true);
+    });
+}
+
 // Ventana de Google para entrar (tiene que llamarse desde un clic)
 export async function googleSignIn() {
     await loadGsi();
@@ -103,6 +147,7 @@ export function driveErrorText(e) {
     if (c === 'selection_required') return 'Elegí cuál cuenta de Google Drive usar (aviso de Claude) y probá de nuevo.';
     if (c === 'server_unavailable') return 'Google Drive no responde ahora. Probá en unos segundos.';
     if (c === 'drive_conflict') return 'Este proyecto se guardó en Drive desde otro lado. Abrilo de nuevo desde Drive o guardalo igual.';
+    if (c === 'picker_failed') return 'No se pudo abrir la ventana de Drive. Buscá la carpeta por nombre.';
     if (c === 'not_found') return 'No se encontró el archivo en Drive.';
     return 'No se pudo leer Google Drive.';
 }

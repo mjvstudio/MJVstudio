@@ -20,10 +20,16 @@
         - Crear → copiá el "ID de cliente" (termina en .apps.googleusercontent.com).
    5. Pegalo entre las comillas de abajo, guardá y publicá.
 
+   PARA LA VENTANA DE DRIVE (v1.5.4): en "Biblioteca" habilitá también "Google Picker API".
+
    AL USARLO: Añadir escenas → Google Drive → "Entrar con Google". Como la app está en modo
    prueba, Google muestra "Google no verificó esta app": tocá "Continuar". Solo se pide permiso
    de LECTURA: el Studio no modifica ni borra nada de tu Drive.
    ===================================================================== */
 window.MJV_GOOGLE = {
-    clientId: '883634123151-ueme50mvtsp13r50t4o2ff51b71lhs19.apps.googleusercontent.com'   // ← ej. '1234567890-abc123.apps.googleusercontent.com'
+    clientId: '883634123151-ueme50mvtsp13r50t4o2ff51b71lhs19.apps.googleusercontent.com',   // ← ej. '1234567890-abc123.apps.googleusercontent.com'
+    // Opcional: clave de API para la ventana "Elegir carpeta en Google Drive".
+    // Solo si la ventana de Drive da error: Credenciales → Crear credenciales → Clave de API
+    // (restringila a tu web y a "Google Picker API") y pegala acá.
+    apiKey: ''
 };

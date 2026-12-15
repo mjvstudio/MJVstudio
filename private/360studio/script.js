@@ -504,6 +504,8 @@ function normalizeProject(p) {
         s.planPosition = s.planPosition || { x: 0.5, y: 0.5 };
         s.planOrientation = s.planOrientation ?? 0;
         s.level = s.level ?? 0;
+        // v1.5.3: el límite existe solo con los dos lados marcados; un límite apagado de antes se descarta
+        if (s.yawLimit?.on === false && Number.isFinite(s.yawLimit.left) && Number.isFinite(s.yawLimit.right)) delete s.yawLimit;
     });
     if (!p.levelScales) p.levelScales = {};
     if (!p.levels) p.levels = [];
@@ -577,13 +579,15 @@ function initThree() {
 // Girar a la izquierda sube el yaw, así que lo permitido va de "right" subiendo hasta "left".
 const TAU = Math.PI * 2;
 const mod2pi = a => ((a % TAU) + TAU) % TAU;
-let yawLimitEditing = false;   // con el panel abierto se puede girar libre para marcar
+let yawLimitEditing = false;
+let gridByPanel = false;      // la cuadrícula la prendió el panel Vista   // con el panel abierto se puede girar libre para marcar
 
 function limitWidth(l) { return mod2pi(l.left - l.right); }
 
 function clampYaw() {
     const l = projectData?.scenes?.[currentSceneIndex]?.yawLimit;
-    if (yawLimitEditing || !l?.on || !Number.isFinite(l.left) || !Number.isFinite(l.right)) return;
+    // con los dos lados marcados la escena queda limitada
+    if (yawLimitEditing || !l || !Number.isFinite(l.left) || !Number.isFinite(l.right)) return;
     const w = limitWidth(l), d = mod2pi(cameraYaw - l.right);
     if (d <= w) return;
     // fuera del rango: al borde más cercano, sin saltar de vuelta entera
@@ -596,16 +600,14 @@ function syncYawLimitPanel() {
     if (!panel?.classList.contains('enabled')) return;
     const s = projectData.scenes[currentSceneIndex];
     const l = s?.yawLimit || {};
-    document.getElementById('yawLimitScene').textContent = s ? (s.name || s.id) : 'Sin escena';
-    document.getElementById('yawLimitToggle').classList.toggle('active', !!l.on);
     const hasL = Number.isFinite(l.left), hasR = Number.isFinite(l.right);
-    document.getElementById('yawLimitLeft').classList.toggle('done', hasL);
-    document.getElementById('yawLimitRight').classList.toggle('done', hasR);
-    const info = document.getElementById('yawLimitInfo');
-    if (hasL && hasR) {
-        const deg = Math.round(limitWidth(l) * 180 / Math.PI);
-        info.textContent = `Se puede girar ${deg}°` + (deg > 270 ? ' · ¿marcaste los lados al revés?' : '');
-    } else info.textContent = hasL ? 'Falta marcar la derecha' : hasR ? 'Falta marcar la izquierda' : 'Todavía no hay bordes marcados';
+    const L = document.getElementById('yawLimitLeft'), R = document.getElementById('yawLimitRight');
+    L.classList.toggle('on', hasL); L.setAttribute('aria-pressed', hasL);
+    R.classList.toggle('on', hasR); R.setAttribute('aria-pressed', hasR);
+    const deg = hasL && hasR ? Math.round(limitWidth(l) * 180 / Math.PI) : 0;
+    const both = hasL && hasR ? ` · límite activo (${deg}°)` : '';
+    L.dataset.tip = hasL ? 'Izquierda marcada' + both + ' · tocá para soltar' : 'Marcar izquierda';
+    R.dataset.tip = hasR ? 'Derecha marcada' + both + ' · tocá para soltar' : 'Marcar derecha';
 }
 
 function openYawLimitPanel(open) {
@@ -615,7 +617,11 @@ function openYawLimitPanel(open) {
     panel.classList.toggle('enabled', open);
     btn?.classList.toggle('enabled', open);
     yawLimitEditing = open;
-    if (open) { syncYawLimitPanel(); renderVariantList(); }
+    // la cuadrícula esférica acompaña al panel: ayuda a marcar los bordes y la vista inicial
+    if (open && !wireframeVisible) { toggleWireframe(true); gridByPanel = true; }
+    if (!open && gridByPanel) { if (wireframeVisible) toggleWireframe(true); gridByPanel = false; }
+    renderVariantBar();
+    if (open) syncYawLimitPanel();
     else updateCameraRotation();   // al cerrar se aplica el límite
 }
 
@@ -659,15 +665,17 @@ function initYawLimitPanel() {
         openYawLimitPanel(opening);
     });
     document.getElementById('yawLimitClose')?.addEventListener('click', () => openYawLimitPanel(false));
+    // tocar un lado lo marca y queda apretado; tocarlo de nuevo lo suelta
     const mark = (side) => {
         const s = projectData.scenes[currentSceneIndex];
         if (!s || readOnly) return;
-        s.yawLimit = { ...(s.yawLimit || {}), [side]: cameraYaw };
-        if (Number.isFinite(s.yawLimit.left) && Number.isFinite(s.yawLimit.right)) s.yawLimit.on = true;
+        const l = { ...(s.yawLimit || {}) };
+        if (Number.isFinite(l[side])) delete l[side]; else l[side] = cameraYaw;
+        l.on = Number.isFinite(l.left) && Number.isFinite(l.right);
+        if (!Number.isFinite(l.left) && !Number.isFinite(l.right)) delete s.yawLimit; else s.yawLimit = l;
         saveToLocalStorage();
         syncYawLimitPanel();
     };
-    document.getElementById('addVariantBtn')?.addEventListener('click', () => { if (!readOnly) document.getElementById('addVariantInput')?.click(); });
     document.getElementById('addVariantInput')?.addEventListener('change', (e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
@@ -687,22 +695,6 @@ function initYawLimitPanel() {
     });
     document.getElementById('yawLimitLeft')?.addEventListener('click', () => mark('left'));
     document.getElementById('yawLimitRight')?.addEventListener('click', () => mark('right'));
-    document.getElementById('yawLimitToggle')?.addEventListener('click', () => {
-        const s = projectData.scenes[currentSceneIndex];
-        if (!s || readOnly) return;
-        const l = s.yawLimit || {};
-        if (!l.on && !(Number.isFinite(l.left) && Number.isFinite(l.right))) { showMessage('Marcá primero los dos bordes', 2500); return; }
-        s.yawLimit = { ...l, on: !l.on };
-        saveToLocalStorage();
-        syncYawLimitPanel();
-    });
-    document.getElementById('yawLimitClear')?.addEventListener('click', () => {
-        const s = projectData.scenes[currentSceneIndex];
-        if (!s || readOnly) return;
-        delete s.yawLimit;
-        saveToLocalStorage();
-        syncYawLimitPanel();
-    });
 }
 
 function updateCameraRotation() {
@@ -1028,18 +1020,62 @@ function renderVariantBar() {
     const s = projectData?.scenes?.[currentSceneIndex];
     if (!bar) return;
     bar.innerHTML = '';
-    bar.classList.toggle('on', !!(s && s.variants?.length > 1));
-    if (!s || !(s.variants?.length > 1)) return;
+    // con la fila Vista abierta se editan las versiones acá mismo
+    const edit = !!(s && yawLimitEditing && !readOnly);
+    bar.classList.toggle('editing', edit);
+    bar.classList.toggle('on', !!(s && (edit || s.variants?.length > 1)));
+    if (!s || !(edit || s.variants?.length > 1)) return;
     const cur = activeVariant(s);
-    s.variants.forEach(v => {
+    const list = s.variants?.length ? s.variants : [{ key: '1', name: 'Principal' }];
+    list.forEach(v => {
         const b = document.createElement('button');
         b.type = 'button';
-        b.textContent = v.name || `Versión ${v.key}`;
+        b.className = 'vb-chip';
+        const t = document.createElement('span');
+        t.textContent = v.name || (v.key === '1' ? 'Principal' : `Versión ${v.key}`);
+        b.appendChild(t);
         b.classList.toggle('active', v.key === cur);
         b.addEventListener('click', () => switchVariant(v.key));
+        if (edit) {
+            b.title = 'Doble clic para cambiar el nombre';
+            b.addEventListener('dblclick', () => {
+                t.contentEditable = 'true'; t.focus();
+                document.getSelection()?.selectAllChildren(t);
+                const done = () => {
+                    t.contentEditable = 'false';
+                    if (!s.variants?.length) s.variants = [{ key: '1', name: 'Principal' }];
+                    const x = s.variants.find(y => y.key === v.key);
+                    if (x) x.name = t.textContent.trim() || x.name;
+                    saveToLocalStorage(); renderVariantBar();
+                };
+                t.addEventListener('blur', done, { once: true });
+                t.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); t.blur(); } });
+            });
+            if (v.key !== '1') {
+                const x = document.createElement('i');
+                x.className = 'vb-del'; x.textContent = '×'; x.title = 'Quitar esta versión';
+                x.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    if (!await uiAsk({ title: 'Quitar versión', text: `Se quita "${v.name || v.key}" de este espacio.`, okLabel: 'Quitar', danger: true })) return;
+                    if (activeVariant(s) === v.key) await switchVariant('1');
+                    s.variants = s.variants.filter(y => y.key !== v.key);
+                    if (s.variants.length < 2) delete s.variants;
+                    forgetScenePaths(`project/${s.id}/${v.key}/`);
+                    saveToLocalStorage();
+                    renderVariantBar();
+                });
+                b.appendChild(x);
+            }
+        }
         bar.appendChild(b);
     });
-    renderVariantList();
+    if (edit) {
+        const add = document.createElement('button');
+        add.type = 'button'; add.className = 'vb-add'; add.textContent = '+ Versión';
+        add.title = 'Añadir otra versión de este espacio (imagen 360°): SketchUp y render, día y noche…';
+        add.addEventListener('click', () => document.getElementById('addVariantInput')?.click());
+        bar.appendChild(add);
+    }
 }
 let switchingVariant = false;
 async function switchVariant(key) {
@@ -2259,7 +2295,10 @@ async function openDriveMode() {
     note.textContent = Drive.driveMode() === 'google'
         ? 'Entrás con tu cuenta de Google. Para traer renders solo se leen tus archivos; el Studio guarda únicamente en su propia carpeta de tu Drive.'
         : 'Se usa tu Google Drive conectado en Claude. Solo se bajan los renders y datos de cada espacio.';
-    if (Drive.driveMode() === 'google' && !Drive.googleSignedIn()) { showGoogleSignIn(); return; }
+    const pick = document.getElementById('asDrivePickBtn');
+    if (pick) pick.style.display = Drive.driveMode() === 'google' ? '' : 'none';
+    const box = document.getElementById('asDriveSearchBox');
+    if (box && Drive.driveMode() !== 'google') box.open = true;
     const df = projectData.driveFolder;
     if (df && df.id) {
         last.style.display = '';
@@ -2275,7 +2314,20 @@ async function openDriveMode() {
         last.append(sp, b);
     } else last.style.display = 'none';
     const input = document.getElementById('asDriveSearch');
-    if (!list.dataset.loaded) { list.dataset.loaded = '1'; searchDrive(input.value); }
+    // con Google, la carpeta se elige en la ventana de Drive; la búsqueda queda como alternativa
+    if (Drive.driveMode() !== 'google' && !list.dataset.loaded) { list.dataset.loaded = '1'; searchDrive(input.value); }
+}
+async function pickFromDrive() {
+    const note = document.getElementById('asDriveNote');
+    try {
+        const folder = await Drive.pickDriveFolder();
+        if (folder) importFromDrive(folder);
+    } catch (e) {
+        console.error(e);
+        note.textContent = Drive.driveErrorText(e);
+        const box = document.getElementById('asDriveSearchBox');
+        if (box && e?.code === 'picker_failed') box.open = true;
+    }
 }
 function showGoogleSignIn(msg) {
     const list = document.getElementById('asDriveList');
@@ -2299,6 +2351,9 @@ function showGoogleSignIn(msg) {
 
 async function searchDrive(text) {
     const list = document.getElementById('asDriveList');
+    if (Drive.driveMode() === 'google' && !Drive.googleSignedIn()) {
+        try { await Drive.googleSignIn(); } catch (e) { document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e); return; }
+    }
     list.innerHTML = '<p class="pm-hint" style="text-align:center">Buscando en tu Drive…</p>';
     try {
         const folders = await Drive.findProjectFolders(text);
@@ -2988,6 +3043,7 @@ function initAddScenesModal() {
             if (files.length) await processProjectFolder(files);
         } catch (err) { console.error(err); showMessage('No se pudo leer la carpeta arrastrada', 3000); }
     });
+    document.getElementById('asDrivePickBtn')?.addEventListener('click', pickFromDrive);
     document.getElementById('asDriveSearchBtn')?.addEventListener('click', () => searchDrive(document.getElementById('asDriveSearch').value));
     document.getElementById('asDriveSearch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchDrive(e.target.value); });
 
@@ -3639,28 +3695,29 @@ function removeWireframeTooltip() {
     }
 }
 
-function toggleWireframe() {
+function toggleWireframe(quiet) {
+    const msg = quiet === true ? () => {} : showMessage;
     if (!wireframeGroup) {
         wireframeGroup = createWireframeSphere();
         scene.add(wireframeGroup);
         wireframeVisible = true;
-        wireframeToggle.classList.add('enabled');
+        wireframeToggle?.classList.add('enabled');
         createWireframeLabels();
         createWireframeTooltip();
-        showMessage('Cuadrícula activa — mueve el cursor para ver yaw/pitch', 3000);
+        msg('Cuadrícula activa — mueve el cursor para ver yaw/pitch', 3000);
     } else {
         wireframeGroup.visible = !wireframeGroup.visible;
         wireframeVisible = wireframeGroup.visible;
         if (wireframeVisible) {
-            wireframeToggle.classList.add('enabled');
+            wireframeToggle?.classList.add('enabled');
             createWireframeLabels();
             createWireframeTooltip();
-            showMessage('Cuadrícula visible', 1000);
+            msg('Cuadrícula visible', 1000);
         } else {
-            wireframeToggle.classList.remove('enabled');
+            wireframeToggle?.classList.remove('enabled');
             removeWireframeLabels();
             removeWireframeTooltip();
-            showMessage('Cuadrícula oculta', 1000);
+            msg('Cuadrícula oculta', 1000);
         }
     }
 }
@@ -4319,7 +4376,7 @@ async function init() {
     infoGeneralBtn?.addEventListener('click', toggleInfoText);
     addLinkBtn?.addEventListener('click', () => { if (!readOnly) createTempLinkHotspot(); });
     addInfoBtn?.addEventListener('click', () => { if (!readOnly) onAddInfoClick(); });
-    wireframeToggle?.addEventListener('click', toggleWireframe);
+    wireframeToggle?.addEventListener('click', () => toggleWireframe());
     sceneListToggle.addEventListener('click', toggleSceneList);
 
     // Nuevo proyecto
@@ -4477,7 +4534,7 @@ init();
 // v1.5.2: MENÚ ARCHIVO EN FILA Y NOMBRES DE LOS BOTONES
 // ==========================================
 // Nombre del botón: aparece suave justo encima del botón, en vez del cartel negro del navegador
-const TIP_SEL = '.bar-btn, .file-item, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
+const TIP_SEL = '.bar-btn, .file-item, .view-btn, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
 function initBarTips() {
     const tip = document.createElement('div');
     tip.id = 'barTip';
@@ -4525,3 +4582,6 @@ function initBarTips() {
     window.addEventListener('blur', hide);
     window.addEventListener('wheel', hide, { passive: true });
 }
+
+// para pruebas automáticas
+window.__dbg = { get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };

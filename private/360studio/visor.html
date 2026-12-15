@@ -12,11 +12,11 @@
     
     <script>
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.5.2';</script>
+        window.STUDIO_VERSION = '1.5.4';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.5.2">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.5.2">
-    <link rel="stylesheet" href="blueprint.css?v=1.5.2">
+    <link rel="stylesheet" href="styles.css?v=1.5.4">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.5.4">
+    <link rel="stylesheet" href="blueprint.css?v=1.5.4">
 </head>
 
 <body>
@@ -32,7 +32,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.5.2</div>
+    <div id="studioVersion">v1.5.4</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -82,11 +82,8 @@
         <div id="blueprintToggle" class="bar-btn" title="Mostrar plano">
             <img src="img/blueprint.png" alt="Plano">
         </div>
-        <div id="wireframeToggle" class="bar-btn" title="Cuadrícula esférica">
-            <img src="img/wireframe.png" alt="Wireframe">
-        </div>
         <div id="yawLimitBtn" class="bar-btn" title="Vista de la escena">
-            <img src="img/yaw-limit.png" alt="Límite de giro">
+            <img src="img/wireframe.png" alt="Vista de la escena">
         </div>
         <div id="settingsBtn" class="bar-btn" title="Ajustes del recorrido">
             <img src="img/config.png" alt="Ajustes">
@@ -163,36 +160,10 @@
 
     <!-- Panel vista de la escena: vista inicial y límite de giro -->
     <div id="yawLimitPanel">
-        <div class="bp-eye-header">
-            <span>Vista · <b id="yawLimitScene"></b></span>
-            <div id="yawLimitClose" title="Cerrar">&times;</div>
-        </div>
-        <div class="bp-eye-body">
-            <section class="set-card">
-                <div class="set-card-title">Vista inicial</div>
-                <p class="yl-hint" style="margin-top:0">Girá y acercá la vista hasta lo que querés que se vea primero al abrir este espacio.</p>
-                <button type="button" id="setInitialViewBtn" class="pm-btn pm-btn--primary set-full">Usar esta vista como inicial</button>
-            </section>
-            <section class="set-card">
-                <div class="set-card-title">Versiones de este espacio</div>
-                <p class="yl-hint" style="margin-top:0">Por ejemplo SketchUp y render, día y noche u opciones de materiales. Se cambian en el mismo lugar, sin moverse.</p>
-                <ul id="variantList"></ul>
-                <button type="button" id="addVariantBtn" class="pm-btn pm-btn--secondary set-full">+ Añadir versión (imagen 360°)</button>
-                <input type="file" id="addVariantInput" accept="image/*" style="display:none">
-            </section>
-            <section class="set-card">
-                <div class="set-card-title">
-                    <span>Límite de giro</span>
-                    <div class="bp-toggle" id="yawLimitToggle"><div class="bp-toggle-knob"></div></div>
-                </div>
-                <p class="yl-hint" style="margin-top:0">Girá la vista hasta el borde izquierdo y tocá <b>Marcar izquierda</b>. Después hacé lo mismo con el derecho. Con este panel abierto podés girar libre; al cerrarlo se aplica.</p>
-                <div class="yl-marks">
-                    <button type="button" id="yawLimitLeft" class="pm-btn pm-btn--secondary">◀ Marcar izquierda</button>
-                    <button type="button" id="yawLimitRight" class="pm-btn pm-btn--secondary">Marcar derecha ▶</button>
-                </div>
-                <div class="yl-foot"><span id="yawLimitInfo"></span><button type="button" id="yawLimitClear">Quitar</button></div>
-            </section>
-        </div>
+        <button type="button" id="yawLimitLeft" class="view-btn" data-tip="Marcar izquierda" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/><path d="M19 4v16"/></svg></button>
+        <button type="button" id="setInitialViewBtn" class="view-btn" data-tip="Usar esta vista como inicial"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/></svg></button>
+        <button type="button" id="yawLimitRight" class="view-btn" data-tip="Marcar derecha" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/><path d="M5 4v16"/></svg></button>
+        <input type="file" id="addVariantInput" accept="image/*" style="display:none">
     </div>
 
     <!-- Panel ajustes del recorrido -->
@@ -408,13 +379,14 @@
                 <!-- MODO: Google Drive (link de Claude) -->
                 <div id="asMode-drive" style="display:none">
                     <div id="asDriveLast" class="drive-last" style="display:none"></div>
-                    <div class="pm-field">
-                        <label class="pm-label" for="asDriveSearch">Buscar la carpeta del proyecto en tu Drive</label>
+                    <div id="asDrivePickBtn" class="pm-btn pm-btn--primary drive-pick">📂 Elegir carpeta en Google Drive</div>
+                    <details id="asDriveSearchBox" class="drive-search-box">
+                        <summary>o buscar por nombre</summary>
                         <div class="drive-search">
                             <input type="text" id="asDriveSearch" class="pm-input" placeholder="MJV 360 Studio">
                             <div id="asDriveSearchBtn" class="pm-btn pm-btn--secondary">Buscar</div>
                         </div>
-                    </div>
+                    </details>
                     <div id="asDriveList" class="drive-list"></div>
                     <p id="asDriveNote" class="pm-hint"></p>
                 </div>
@@ -667,18 +639,18 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.5.2"></script>
+    <script src="google-config.js?v=1.5.4"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "./vendor/three.module.js",
-                "./script.js": "./script.js?v=1.5.2",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.5.2",
-                "./blueprint.js": "./blueprint.js?v=1.5.2",
-                "./cloud.js": "./cloud.js?v=1.5.2",
-                "./drive.js": "./drive.js?v=1.5.2",
-                "./local.js": "./local.js?v=1.5.2",
-                "./plan-align.js": "./plan-align.js?v=1.5.2"
+                "./script.js": "./script.js?v=1.5.4",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.5.4",
+                "./blueprint.js": "./blueprint.js?v=1.5.4",
+                "./cloud.js": "./cloud.js?v=1.5.4",
+                "./drive.js": "./drive.js?v=1.5.4",
+                "./local.js": "./local.js?v=1.5.4",
+                "./plan-align.js": "./plan-align.js?v=1.5.4"
             }
         }
     </script>
