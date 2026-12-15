@@ -447,6 +447,35 @@ function openYawLimitPanel(open) {
     else updateCameraRotation();   // al cerrar se aplica el límite
 }
 
+// ==========================================
+// UN SOLO PANEL DE CONFIGURACIÓN A LA VEZ
+// ==========================================
+// Al abrir uno, se cierran los demás (antes se encimaban)
+function initExclusivePanels() {
+    const closers = {
+        settingsPanel: () => { document.getElementById('settingsPanel')?.classList.remove('enabled'); document.getElementById('settingsBtn')?.classList.remove('enabled'); },
+        yawLimitPanel: () => openYawLimitPanel(false),
+        infoStylePanel: () => document.getElementById('infoStylePanel')?.classList.remove('enabled'),
+        commentEditPanel: () => document.getElementById('commentEditPanel')?.classList.remove('enabled'),
+        blueprintEyePanel: () => document.getElementById('blueprintEyePanel')?.classList.remove('enabled'),
+        blueprintAreaPanel: () => document.getElementById('blueprintAreaPanel')?.classList.remove('enabled'),
+        blueprintControls: () => document.getElementById('blueprintControls')?.classList.remove('enabled'),
+        linkMode: () => window.setPlanLinkMode?.(false)
+    };
+    const closeOthers = (keep) => Object.entries(closers).forEach(([k, fn]) => { if (k !== keep) fn(); });
+    Object.keys(closers).forEach(id => {
+        const el = id === 'linkMode' ? document.getElementById('blueprintContainer') : document.getElementById(id);
+        if (!el) return;
+        const cls = id === 'linkMode' ? 'link-mode' : 'enabled';
+        let was = el.classList.contains(cls);
+        new MutationObserver(() => {
+            const now = el.classList.contains(cls);
+            if (now && !was) closeOthers(id);
+            was = now;
+        }).observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
+}
+
 function initYawLimitPanel() {
     const panel = document.getElementById('yawLimitPanel');
     if (!panel) return;
@@ -3385,7 +3414,7 @@ function initSettingsPanel() {
     btn?.addEventListener('click', (e) => {
         e.stopPropagation();
         const was = panel.classList.contains('enabled');
-        if (!was) { closeAllPanels(); openYawLimitPanel(false); }   // así no queda tapado por los botones del plano
+        if (!was) closeAllPanels();   // así no queda tapado por los botones del plano
         panel.classList.toggle('enabled', !was);
         btn.classList.toggle('enabled', !was);
         syncSettingsPanel();
@@ -3527,6 +3556,7 @@ async function init() {
     initReplaceSceneModal();
     initSettingsPanel();
     initYawLimitPanel();
+    initExclusivePanels();
 
     if (cloud) {
         Cloud.onSaveStatus((st, msg) => {

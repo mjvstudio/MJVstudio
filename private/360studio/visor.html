@@ -12,11 +12,11 @@
     
     <script>
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.2.0';</script>
+        window.STUDIO_VERSION = '1.2.1';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.2.0">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.2.0">
-    <link rel="stylesheet" href="blueprint.css?v=1.2.0">
+    <link rel="stylesheet" href="styles.css?v=1.2.1">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.2.1">
+    <link rel="stylesheet" href="blueprint.css?v=1.2.1">
     <script src="https://cdn.jsdelivr.net/npm/screenfull@5.2.0/dist/screenfull.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -27,7 +27,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.2.0</div>
+    <div id="studioVersion">v1.2.1</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -172,49 +172,50 @@
             <div id="settingsPanelClose" title="Cerrar">&times;</div>
         </div>
         <div class="bp-eye-body">
-            <div class="bp-eye-row">
-                <span class="bp-eye-label">Transición entre escenas</span>
-                <select id="setTransition" class="bp-select">
+            <section class="set-card">
+                <div class="set-card-title">Transición entre escenas</div>
+                <select id="setTransition" class="bp-select set-full">
                     <option value="zoom">Caminar hacia el espacio</option>
                     <option value="fade">Fundido</option>
                     <option value="none">Sin transición</option>
                 </select>
-            </div>
-            <div class="bp-eye-row bp-eye-row--col" style="margin-top:10px">
-                <div class="bp-eye-row-header">
-                    <span class="bp-eye-label">Duración</span>
-                    <span class="bp-value" id="setTransitionMsVal">0.9 s</span>
-                </div>
-                <input type="range" id="setTransitionMs" min="300" max="2500" step="100" value="900">
-            </div>
-            <div class="bp-eye-row" style="margin-top:14px">
-                <span class="bp-eye-label">Giro automático</span>
-                <div class="bp-toggle" id="setAutoRotate"><div class="bp-toggle-knob"></div></div>
-            </div>
-            <div id="autoRotateOpts">
-                <div class="bp-eye-row bp-eye-row--col" style="margin-top:8px">
+                <div class="bp-eye-row bp-eye-row--col" style="margin-top:10px">
                     <div class="bp-eye-row-header">
-                        <span class="bp-eye-label">Velocidad</span>
-                        <span class="bp-value" id="setAutoRotateSpeedVal">4°/s</span>
+                        <span class="bp-eye-label">Duración</span>
+                        <span class="bp-value" id="setTransitionMsVal">0.9 s</span>
                     </div>
-                    <input type="range" id="setAutoRotateSpeed" min="1" max="15" step="1" value="4">
+                    <input type="range" id="setTransitionMs" min="300" max="2500" step="100" value="900">
                 </div>
-                <div class="bp-eye-row bp-eye-row--col" style="margin-top:8px">
-                    <div class="bp-eye-row-header">
-                        <span class="bp-eye-label">Empieza después de</span>
-                        <span class="bp-value" id="setAutoRotateDelayVal">4 s</span>
+                <div id="setTransitionPreview" class="pm-btn pm-btn--secondary set-full" style="margin-top:10px">Probar transición</div>
+            </section>
+            <section class="set-card">
+                <div class="set-card-title">
+                    <span>Giro automático</span>
+                    <div class="bp-toggle" id="setAutoRotate"><div class="bp-toggle-knob"></div></div>
+                </div>
+                <div id="autoRotateOpts">
+                    <div class="bp-eye-row bp-eye-row--col">
+                        <div class="bp-eye-row-header">
+                            <span class="bp-eye-label">Velocidad</span>
+                            <span class="bp-value" id="setAutoRotateSpeedVal">4°/s</span>
+                        </div>
+                        <input type="range" id="setAutoRotateSpeed" min="1" max="15" step="1" value="4">
                     </div>
-                    <input type="range" id="setAutoRotateDelay" min="1" max="20" step="1" value="4">
+                    <div class="bp-eye-row bp-eye-row--col" style="margin-top:8px">
+                        <div class="bp-eye-row-header">
+                            <span class="bp-eye-label">Empieza después de</span>
+                            <span class="bp-value" id="setAutoRotateDelayVal">4 s</span>
+                        </div>
+                        <input type="range" id="setAutoRotateDelay" min="1" max="20" step="1" value="4">
+                    </div>
                 </div>
                 <p class="set-hint">Gira solo en modo presentación y en el link del cliente, cuando nadie toca la pantalla. Respeta el límite de giro de cada espacio.</p>
-            </div>
-            <div class="comment-actions" style="margin-top:12px">
-                <div id="setTransitionPreview" class="pm-btn pm-btn--secondary">Probar</div>
-                <div id="presentationBtn" class="pm-btn pm-btn--primary">Modo presentación</div>
-            </div>
-            <div class="comment-actions" style="margin-top:8px">
-                <div id="publishBtn" class="pm-btn pm-btn--primary" style="flex:1">🔗 Link para el cliente</div>
-            </div>
+            </section>
+            <section class="set-card">
+                <div class="set-card-title">Presentar y compartir</div>
+                <div id="presentationBtn" class="pm-btn pm-btn--primary set-full">Modo presentación</div>
+                <div id="publishBtn" class="pm-btn pm-btn--secondary set-full" style="margin-top:8px">🔗 Link para el cliente</div>
+            </section>
         </div>
     </div>
 
@@ -636,18 +637,18 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.2.0"></script>
+    <script src="google-config.js?v=1.2.1"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
-                "./script.js": "./script.js?v=1.2.0",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.2.0",
-                "./blueprint.js": "./blueprint.js?v=1.2.0",
-                "./cloud.js": "./cloud.js?v=1.2.0",
-                "./drive.js": "./drive.js?v=1.2.0",
-                "./local.js": "./local.js?v=1.2.0",
-                "./plan-align.js": "./plan-align.js?v=1.2.0"
+                "./script.js": "./script.js?v=1.2.1",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.2.1",
+                "./blueprint.js": "./blueprint.js?v=1.2.1",
+                "./cloud.js": "./cloud.js?v=1.2.1",
+                "./drive.js": "./drive.js?v=1.2.1",
+                "./local.js": "./local.js?v=1.2.1",
+                "./plan-align.js": "./plan-align.js?v=1.2.1"
             }
         }
     </script>
