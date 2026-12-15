@@ -289,10 +289,12 @@ function renderPlanScenes() {
     if (!blueprintImageLoaded || !blueprintImage.complete) return;
     const L = getCurrentLevel();
     const editing = !isRO() && !document.body.classList.contains('presentation');
+    const showLinks = editing && (linkMode || !!projectData.settings?.showPlanLinks);
+    document.getElementById('bpLinksToggle')?.classList.toggle('active', !!projectData.settings?.showPlanLinks);
     const on = (s) => s && (s.level ?? 0) === L && s.planPosition;
     const cur = projectData.scenes[currentSceneIndex];
-    // vínculos dibujados como líneas (solo al editar)
-    if (editing) {
+    // vínculos dibujados como líneas: al unir espacios o con "Mostrar conexiones"
+    if (showLinks) {
         const NS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(NS, 'svg');
         svg.classList.add('bp-links');
@@ -305,7 +307,13 @@ function renderPlanScenes() {
                 if (!on(t) || seen.has(key)) return;
                 seen.add(key);
                 const both = (t.linkHotspots || []).some(x => x.targetIndex === i);
-                const p = planPx(s.planPosition.x, s.planPosition.y), q = planPx(t.planPosition.x, t.planPosition.y);
+                let p = planPx(s.planPosition.x, s.planPosition.y), q = planPx(t.planPosition.x, t.planPosition.y);
+                // la línea arranca y termina en el borde de los puntos, no por debajo
+                const len = Math.hypot(q.x - p.x, q.y - p.y);
+                if (len < 24) return;
+                const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len;
+                p = { x: p.x + ux * 11, y: p.y + uy * 11 };
+                q = { x: q.x - ux * 11, y: q.y - uy * 11 };
                 const ln = document.createElementNS(NS, 'line');
                 ln.setAttribute('x1', p.x); ln.setAttribute('y1', p.y); ln.setAttribute('x2', q.x); ln.setAttribute('y2', q.y);
                 if (!both) ln.classList.add('one-way');
@@ -888,6 +896,13 @@ function bindControls() {
         const f = e.target.files?.[0];
         e.target.value = '';
         if (f && window.replaceLevelFile) await window.replaceLevelFile(f);
+    });
+    document.getElementById('bpLinksToggle')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!projectData.settings) projectData.settings = {};
+        projectData.settings.showPlanLinks = !projectData.settings.showPlanLinks;
+        saveToLocalStorage();
+        renderPlanScenes();
     });
     document.getElementById('blueprintLinkBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();

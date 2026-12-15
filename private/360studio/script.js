@@ -3618,6 +3618,8 @@ async function init() {
     blueprintContainer = document.getElementById('blueprintContainer');
     blueprintConfigToggle = document.getElementById('blueprintConfigToggle');
     blueprintControls = document.getElementById('blueprintControls');
+    // fuera del contenedor del plano (que está transformado), así se ubica sobre los botones y no detrás
+    if (blueprintControls && blueprintControls.parentElement !== document.body) document.body.appendChild(blueprintControls);
     blueprintEyeBtn = document.getElementById('blueprintEyeBtn');
     blueprintAreaBtn = document.getElementById('blueprintAreaBtn');
     

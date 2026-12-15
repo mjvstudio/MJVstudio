@@ -3064,11 +3064,11 @@ body.readonly #replacePlanBtn, body.presentation #replacePlanBtn { display: none
 /* ---------- v1.1: ESPACIOS EN EL PLANO ---------- */
 #blueprintScenes { position: absolute; inset: 0; z-index: 25; pointer-events: none; }
 #blueprintScenes .bp-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-#blueprintScenes .bp-links line { stroke: rgba(200,0,0,0.55); stroke-width: 2.5; stroke-linecap: round; }
-#blueprintScenes .bp-links line.current { stroke: rgba(200,0,0,0.95); stroke-width: 3.5; }
-#blueprintScenes .bp-links line.one-way { stroke-dasharray: 5 5; }
+#blueprintScenes .bp-links line { stroke: rgba(160,0,0,0.6); stroke-width: 1.5; stroke-linecap: round; }
+#blueprintScenes .bp-links line.current { stroke: rgba(200,0,0,0.95); stroke-width: 2.5; }
+#blueprintScenes .bp-links line.one-way { stroke-dasharray: 4 4; }
 .bp-scene-dot {
-    position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0; border: 3px solid #fff; border-radius: 50%;
+    position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; padding: 0; border: 2px solid #fff; border-radius: 50%;
     background: #b00000; box-shadow: 0 1px 4px rgba(0,0,0,0.5); cursor: pointer; pointer-events: auto; transition: transform .12s;
 }
 .bp-scene-dot::before { content: ''; position: absolute; inset: -10px; border-radius: 50%; }   /* área de toque más grande */
@@ -3094,3 +3094,22 @@ body.readonly #blueprintLinkBtn, body.presentation #blueprintLinkBtn { display: 
 
 /* ---------- v1.1: VISOR PARA CLIENTES ---------- */
 body.viewer #exitPresentationBtn, body.viewer #studioVersion, body.viewer #cloudBar, body.viewer #gateUser { display: none !important; }
+
+/* ---------- v1.1.1: +Plano y Actualizar junto a los botones del plano ---------- */
+#addPlanBtn, #replacePlanBtn {
+    display: flex !important; position: fixed; top: auto; bottom: 84px; width: 48px; height: 48px; padding: 0;
+    align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; z-index: 999999;
+    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s, transform 0.2s;
+}
+#addPlanBtn { right: 260px; }
+#replacePlanBtn { right: 320px; }
+#addPlanBtn img, #replacePlanBtn img { width: 26px; height: 26px; pointer-events: none; }
+#addPlanBtn:hover, #replacePlanBtn:hover { transform: scale(1.08); background: linear-gradient(135deg, rgba(240,0,0,1), rgba(160,0,0,0.98)); }
+#addPlanBtn.enabled, #replacePlanBtn.enabled { opacity: 1; visibility: visible; }
+body.readonly #addPlanBtn, body.presentation #addPlanBtn, body.readonly #replacePlanBtn, body.presentation #replacePlanBtn { display: none !important; }
+#blueprintControls .bp-links-row { flex-direction: row; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 600px) {
+    #addPlanBtn, #replacePlanBtn { bottom: 118px !important; top: auto !important; }
+    #addPlanBtn { right: 254px !important; } #replacePlanBtn { right: 308px !important; }
+}

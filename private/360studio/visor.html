@@ -12,11 +12,11 @@
     
     <script>
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.1.0';</script>
+        window.STUDIO_VERSION = '1.1.1';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.1.0">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.1.0">
-    <link rel="stylesheet" href="blueprint.css?v=1.1.0">
+    <link rel="stylesheet" href="styles.css?v=1.1.1">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.1.1">
+    <link rel="stylesheet" href="blueprint.css?v=1.1.1">
     <script src="https://cdn.jsdelivr.net/npm/screenfull@5.2.0/dist/screenfull.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -27,7 +27,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.1.0</div>
+    <div id="studioVersion">v1.1.1</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -418,8 +418,8 @@
         <button type="button" id="planEmptyAddBtn" class="pm-btn pm-btn--primary">+ Añadir plano</button>
     </div>
     <!-- Botón flotante añadir plano — aparece cuando el plano está abierto -->
-    <button type="button" id="addPlanBtn" title="Añadir otro plano">+ Plano</button>
-    <button type="button" id="replacePlanBtn" title="Reemplazar este plano por una versión nueva, sin perder los puntos">⟳ Actualizar plano</button>
+    <div id="addPlanBtn" class="bar-btn blueprint-float-btn" title="Añadir otro plano (otro nivel)"><img src="img/plus.png" alt="Añadir plano"></div>
+    <div id="replacePlanBtn" class="bar-btn blueprint-float-btn" title="Actualizar este plano: se reemplaza la imagen y los puntos se reubican solos"><img src="img/restore.png" alt="Actualizar plano"></div>
 
     <!-- PLANO Y SUS CONTROLES -->
     <div id="blueprintContainer">
@@ -449,9 +449,11 @@
                 <div class="bp-value" id="bpOffsetYValue">0%</div>
             </div>
             <div class="bp-control-group">
-                <div id="bpAddLevelBtn" class="pm-btn pm-btn--secondary" style="width:100%;text-align:center">+ Cargar plano (imagen)</div>
                 <input type="file" id="bpAddLevelInput" accept="image/*" multiple style="display:none">
-                <div id="bpReplaceLevelBtn" class="pm-btn pm-btn--secondary" style="width:100%;text-align:center;margin-top:8px">⟳ Actualizar este plano</div>
+                <div class="bp-control-group bp-links-row">
+                    <span class="bp-label">Mostrar conexiones entre espacios</span>
+                    <div class="bp-toggle" id="bpLinksToggle"><div class="bp-toggle-knob"></div></div>
+                </div>
                 <input type="file" id="bpReplaceLevelInput" accept="image/*" style="display:none">
             </div>
         </div>
@@ -607,18 +609,18 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.1.0"></script>
+    <script src="google-config.js?v=1.1.1"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
-                "./script.js": "./script.js?v=1.1.0",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.1.0",
-                "./blueprint.js": "./blueprint.js?v=1.1.0",
-                "./cloud.js": "./cloud.js?v=1.1.0",
-                "./drive.js": "./drive.js?v=1.1.0",
-                "./local.js": "./local.js?v=1.1.0",
-                "./plan-align.js": "./plan-align.js?v=1.1.0"
+                "./script.js": "./script.js?v=1.1.1",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.1.1",
+                "./blueprint.js": "./blueprint.js?v=1.1.1",
+                "./cloud.js": "./cloud.js?v=1.1.1",
+                "./drive.js": "./drive.js?v=1.1.1",
+                "./local.js": "./local.js?v=1.1.1",
+                "./plan-align.js": "./plan-align.js?v=1.1.1"
             }
         }
     </script>
