@@ -3113,3 +3113,16 @@ body.readonly #addPlanBtn, body.presentation #addPlanBtn, body.readonly #replace
     #addPlanBtn, #replacePlanBtn { bottom: 118px !important; top: auto !important; }
     #addPlanBtn { right: 254px !important; } #replacePlanBtn { right: 308px !important; }
 }
+
+/* ---------- v1.1.2: EDITAR ESPACIOS ---------- */
+#planEditHint {
+    position: fixed; right: 20px; bottom: 146px; width: 360px; max-width: calc(100vw - 40px); box-sizing: border-box; z-index: 999998;
+    display: none; flex-direction: column; gap: 5px; padding: 12px 14px; border-radius: 14px;
+    background: rgba(0,110,55,0.92); color: #fff; font-size: 12.5px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,0.35); pointer-events: none;
+}
+#planEditHint.enabled { display: flex; }
+#planEditHint > b { font-size: 13.5px; }
+#blueprintContainer.link-mode .bp-scene-dot { cursor: grab; touch-action: none; }
+.bp-scene-dot.dragging { cursor: grabbing; transform: scale(1.35); z-index: 5; }
+body.presentation #planEditHint, body.readonly #planEditHint { display: none !important; }
+@media (max-width: 600px) { #planEditHint { bottom: 176px; right: 10px; max-width: calc(100vw - 20px); } }

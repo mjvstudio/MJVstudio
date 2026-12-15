@@ -330,7 +330,7 @@ function renderPlanScenes() {
         d.className = 'bp-scene-dot';
         if (linkMode && cur && (cur.linkHotspots || []).some(h => h.targetIndex === i)) d.classList.add('linked');
         const label = s.name || s.id;
-        d.title = linkMode ? `Unir con ${label}` : `Ir a ${label}`;
+        d.title = linkMode ? `${label} · arrastrá para moverlo, tocá para unir o separar` : `Ir a ${label}`;
         d.setAttribute('aria-label', d.title);
         const tip = document.createElement('span');
         tip.textContent = label;
@@ -338,12 +338,40 @@ function renderPlanScenes() {
         const p = planPx(s.planPosition.x, s.planPosition.y);
         d.style.left = `${p.x}px`;
         d.style.top = `${p.y}px`;
-        d.addEventListener('pointerdown', e => e.stopPropagation());
         d.addEventListener('mousedown', e => e.stopPropagation());
-        d.addEventListener('click', (e) => {
+        d.addEventListener('click', e => e.stopPropagation());
+        d.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
-            if (linkMode && !isRO()) window.toggleSceneLink?.(i);
-            else window.goToSceneFromPlan?.(i);
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (!linkMode || isRO()) { window.goToSceneFromPlan?.(i); return; }
+            // Editar espacios: arrastrar = mover el punto · tocar = unir o separar
+            e.preventDefault();
+            const x0 = e.clientX, y0 = e.clientY;
+            let moved = false;
+            d.setPointerCapture?.(e.pointerId);
+            const move = (ev) => {
+                if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+                moved = true;
+                d.classList.add('dragging');
+                const r = blueprintImage.getBoundingClientRect(), wr = blueprintImage.parentElement.getBoundingClientRect();
+                const cx = Math.max(r.left, Math.min(r.right, ev.clientX)), cy = Math.max(r.top, Math.min(r.bottom, ev.clientY));
+                d.style.left = `${cx - wr.left}px`;
+                d.style.top = `${cy - wr.top}px`;
+            };
+            const up = (ev) => {
+                d.removeEventListener('pointermove', move);
+                d.removeEventListener('pointerup', up);
+                d.removeEventListener('pointercancel', up);
+                if (moved && ev.type === 'pointerup') {
+                    s.planPosition = clientToUV(ev.clientX, ev.clientY);
+                    saveToLocalStorage();
+                    renderPlanScenes();
+                } else if (!moved && ev.type === 'pointerup') window.toggleSceneLink?.(i);
+                else renderPlanScenes();
+            };
+            d.addEventListener('pointermove', move);
+            d.addEventListener('pointerup', up);
+            d.addEventListener('pointercancel', up);
         });
         layer.appendChild(d);
     });
@@ -355,7 +383,8 @@ export function setPlanLinkMode(on) {
     linkMode = !!on && !isRO();
     document.getElementById('blueprintLinkBtn')?.classList.toggle('active', linkMode);
     document.getElementById('blueprintContainer')?.classList.toggle('link-mode', linkMode);
-    if (linkMode) showMessage('Unir espacios: tocá en el plano los espacios que se ven desde acá. Tocá de nuevo uno unido para separarlo.', 5000);
+    const hint = document.getElementById('planEditHint');
+    if (hint) hint.classList.toggle('enabled', linkMode);
     renderPlanScenes();
 }
 

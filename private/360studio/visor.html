@@ -12,11 +12,11 @@
     
     <script>
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.1.1';</script>
+        window.STUDIO_VERSION = '1.1.2';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.1.1">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.1.1">
-    <link rel="stylesheet" href="blueprint.css?v=1.1.1">
+    <link rel="stylesheet" href="styles.css?v=1.1.2">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.1.2">
+    <link rel="stylesheet" href="blueprint.css?v=1.1.2">
     <script src="https://cdn.jsdelivr.net/npm/screenfull@5.2.0/dist/screenfull.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
@@ -27,7 +27,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.1.1</div>
+    <div id="studioVersion">v1.1.2</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -463,7 +463,13 @@
     <div id="blueprintAddMarkerBtn" class="bar-btn blueprint-float-btn" title="Añadir ubicación en el plano">
         <img src="img/eye.png" alt="Añadir ubicación">
     </div>
-    <div id="blueprintLinkBtn" class="bar-btn blueprint-float-btn" title="Unir espacios: vínculos de ida y vuelta desde el plano">
+    <div id="planEditHint">
+        <b>Editar espacios</b>
+        <span><b>Arrastrá</b> un punto para ubicarlo en el plano.</span>
+        <span><b>Tocá</b> un punto para unirlo con el espacio donde estás (verde = unido). Tocalo de nuevo para separarlo.</span>
+        <span>El ojo es el espacio donde estás: también se arrastra.</span>
+    </div>
+    <div id="blueprintLinkBtn" class="bar-btn blueprint-float-btn" title="Editar espacios: mover los puntos y unirlos">
         <img src="img/link.png" alt="Unir espacios">
     </div>
     <div id="blueprintAreaBtn" class="bar-btn blueprint-float-btn" title="Área">
@@ -609,18 +615,18 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.1.1"></script>
+    <script src="google-config.js?v=1.1.2"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
-                "./script.js": "./script.js?v=1.1.1",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.1.1",
-                "./blueprint.js": "./blueprint.js?v=1.1.1",
-                "./cloud.js": "./cloud.js?v=1.1.1",
-                "./drive.js": "./drive.js?v=1.1.1",
-                "./local.js": "./local.js?v=1.1.1",
-                "./plan-align.js": "./plan-align.js?v=1.1.1"
+                "./script.js": "./script.js?v=1.1.2",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.1.2",
+                "./blueprint.js": "./blueprint.js?v=1.1.2",
+                "./cloud.js": "./cloud.js?v=1.1.2",
+                "./drive.js": "./drive.js?v=1.1.2",
+                "./local.js": "./local.js?v=1.1.2",
+                "./plan-align.js": "./plan-align.js?v=1.1.2"
             }
         }
     </script>
