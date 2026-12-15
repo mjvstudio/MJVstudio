@@ -920,18 +920,16 @@ function showEmptyState(show) {
         el.innerHTML = `<h2>Proyecto vacío</h2><p>Todavía no hay escenas en este proyecto.</p>`;
     } else {
         el.innerHTML = `<h2>Empezá un recorrido</h2>
-            <p>Elegí la carpeta <b>MJV 360 Studio - …</b> que arma el bridge: las escenas se cargan solas.</p>
+            <p>Añadí tus imágenes 360° o la carpeta del proyecto.</p>
             <div class="empty-actions">
-                ${Drive.driveReady() ? '<button type="button" class="pm-btn pm-btn--primary" data-open="drive">☁️ Cargar desde Google Drive</button>' : ''}
-                <button type="button" class="pm-btn ${Drive.driveReady() ? 'pm-btn--secondary' : 'pm-btn--primary'}" data-open="project">📁 Elegir carpeta en esta compu</button>
-            </div>
-            ${Drive.driveReady() ? '' : (Cloud.isCloud() ? '<p class="empty-note">Google Drive no está conectado en Claude (Configuración → Conectores).</p>' : '<p class="empty-note">Google Drive todavía no está configurado en esta página.</p>')}`;
+                <button type="button" class="pm-btn pm-btn--primary" data-open="project">📁 Elegir carpeta en esta compu</button>
+            </div>`;
         el.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openAddScenesAt(b.dataset.open)));
     }
     document.body.appendChild(el);
 }
 
-// Abre "Añadir escenas" directo en Drive o en Carpeta (desde el inicio o el botón ☁️ de la barra)
+// Abre "Añadir escenas" directo en un modo (desde el inicio)
 function openAddScenesAt(mode) {
     openAddScenesModal();
     setAddScenesMode(mode);
@@ -2035,11 +2033,9 @@ function openAddScenesModal() {
     document.getElementById('addScenesModal').classList.add('open');
     detectedScenes = [];
     detectedLevels = [];
-    const dl = document.getElementById('asDriveList');
-    if (dl) { dl.innerHTML = ''; delete dl.dataset.loaded; }
-    // En el celular no se pueden elegir carpetas: si hay Drive, se abre directo ahí
+    // En el celular no se pueden elegir carpetas: se abre en imágenes 360°
     const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
-    setAddScenesMode(Drive.driveReady() && (phone || projectData.driveFolder) ? 'drive' : 'project');
+    setAddScenesMode(phone ? 'equirect' : 'project');
     document.getElementById('asProjectPreview').style.display = 'none';
     document.getElementById('asProjectPreview').innerHTML = '';
     document.getElementById('asSinglePreview').style.display = 'none';
@@ -2057,14 +2053,13 @@ function setAddScenesMode(mode) {
     document.querySelectorAll('#addScenesModal .pm-type-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.mode === mode);
     });
-    ['project','single','equirect','drive'].forEach(m => {
+    ['project','single','equirect'].forEach(m => {
         const el = document.getElementById(`asMode-${m}`);
         if (el) el.style.display = m === mode ? '' : 'none';
     });
-    // Carpeta y Drive se añaden solos: el botón "Añadir" queda para escena suelta y 360° suelta
+    // La carpeta se añade sola: el botón "Añadir" queda para escena suelta y 360° suelta
     const btn = document.getElementById('asScenesConfirmBtn');
-    if (btn) btn.style.display = (mode === 'project' || mode === 'drive') ? 'none' : '';
-    if (mode === 'drive') openDriveMode();
+    if (btn) btn.style.display = mode === 'project' ? 'none' : '';
 }
 
 // Detecta el nombre de cara desde el nombre de archivo
@@ -2106,74 +2101,17 @@ function makeFaceThumbURL(faces) {
 }
 
 // Procesar carpeta completa de proyecto
-// ---------- Carpetas que arma MJV AI Bridge (360° con ChatGPT) ----------
-//   MJV 360 Studio - <Proyecto>/<Espacio>/<Espacio> - 1 ARRASTRAR A CHATGPT.jpg  (referencia)
-//                                          <Espacio> - 5 RENDER IA.png           (render de ChatGPT)
-//                                          _espacio.json                          (nombre y vista inicial)
-const BRIDGE_REF = / - 1 ARRASTRAR A CHATGPT\.(jpe?g|png|webp)$/i;
-const BRIDGE_RENDER = / - 5 RENDER IA\.(jpe?g|png|webp)$/i;
-const BRIDGE_RENDER_X4 = / - 5 RENDER IA x4\.(jpe?g|png|webp)$/i;
-const SKIP_DIRS = /^(_anteriores|niveles|planos)$|datos tecnicos|^\./i;
 
-// Nombre del espacio a partir del nombre de archivo o carpeta ("Living - 1 ARRASTRAR A CHATGPT" → "Living")
+// Nombre del espacio a partir del nombre de archivo o carpeta ("Living_360.jpg" → "Living")
 function cleanSceneName(name) {
     return String(name || '')
         .replace(/\.[^.\/]+$/, '')
-        .replace(/\s+-\s+\d+\s+(ARRASTRAR A CHATGPT|PEGAR EN CHATGPT|RENDER IA|SEGUNDO MENSAJE).*$/i, '')
         .replace(/[_\s-]+360(_[a-z_]+)?$/i, '')
         .replace(/_/g, ' ')
         .replace(/\s+/g, ' ')
         .trim() || 'Escena';
 }
 window.cleanSceneName = cleanSceneName;
-
-// Agrupa las imágenes por la carpeta que las contiene y detecta los espacios del bridge
-async function detectBridgePoints(files) {
-    const byDir = {};
-    for (const f of files) {
-        const parts = (f.webkitRelativePath || f.name).split('/');
-        if (parts.length < 2) continue;
-        if (parts.slice(0, -1).some(p => SKIP_DIRS.test(p))) continue;
-        const dir = parts.slice(0, -1).join('/');
-        (byDir[dir] = byDir[dir] || []).push(f);
-    }
-    const out = [];
-    for (const [dir, list] of Object.entries(byDir)) {
-        const imgs = list.filter(f => /\.(jpe?g|png|webp)$/i.test(f.name));
-        const ref = imgs.find(f => BRIDGE_REF.test(f.name));
-        const meta = list.find(f => f.name === '_espacio.json');
-        if (!ref && !meta) continue;
-        // Render IA: el que guardó el bridge, o cualquier otra imagen que pusiste en la carpeta
-        const render = imgs.find(f => BRIDGE_RENDER_X4.test(f.name)) || imgs.find(f => BRIDGE_RENDER.test(f.name)) ||
-            imgs.filter(f => f !== ref).sort((a, b) => b.lastModified - a.lastModified)[0] || null;
-        const folder = dir.split('/').pop();
-        let info = {};
-        if (meta) { try { info = JSON.parse(await meta.text()); } catch (e) {} }
-        out.push({
-            id: folder.replace(/[^\w\-. ]+/g, '_'),
-            name: info.nombre ? cleanSceneName(info.nombre) : cleanSceneName(folder),
-            equirectFile: render || ref,
-            hasRender: !!render,
-            isX4: !!(render && BRIDGE_RENDER_X4.test(render.name)),
-            description: (info.descripcion || '').trim(),
-            iaPrompt: (info.indicaciones_ia || '').trim(),
-            fromBridge: true,
-            yaw: typeof info.yaw_inicial === 'number' ? -info.yaw_inicial : 0,
-            fovDeg: info.fov || 0,
-            faceCount: 1,
-            type: 'equirect'
-        });
-    }
-    // Mismo orden que el chat del proyecto (_puntos.json), si está
-    const order = files.find(f => f.name === '_puntos.json' && (f.webkitRelativePath || '').split('/').length <= 2);
-    if (order) {
-        try {
-            const list = JSON.parse(await order.text()).map(p => p.folder);
-            out.sort((a, b) => (list.indexOf(a.id) + 1 || 999) - (list.indexOf(b.id) + 1 || 999));
-        } catch (e) {}
-    }
-    return out;
-}
 
 // opts.container: dónde mostrar las escenas detectadas · opts.auto: añadirlas sin esperar el clic
 async function processProjectFolder(fileList, opts = {}) {
@@ -2220,10 +2158,6 @@ async function processProjectFolder(fileList, opts = {}) {
 
     // Ordenar por id natural
     detectedScenes.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-    // Espacios 360° del bridge (render IA o referencia de SketchUp)
-    const bridge = await detectBridgePoints(files);
-    const taken = new Set(detectedScenes.map(s => s.id));
-    detectedScenes.push(...bridge.filter(b => !taken.has(b.id)));
     renderScenePreviewCards(container);
     if (detectedLevels.length) {
         const p = document.createElement('p');
@@ -2281,126 +2215,6 @@ async function filesFromDrop(dt) {
 function fmtDay(iso) {
     try { return new Date(iso).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) { return ''; }
 }
-async function openDriveMode() {
-    const list = document.getElementById('asDriveList');
-    const note = document.getElementById('asDriveNote');
-    const last = document.getElementById('asDriveLast');
-    if (!Drive.driveReady()) {
-        list.innerHTML = '';
-        note.textContent = Cloud.isCloud()
-            ? 'Google Drive no está disponible en esta vista. Conectalo en Claude: Configuración → Conectores.'
-            : 'Falta configurar Google Drive en esta página (archivo google-config.js con el ID de cliente de Google).';
-        return;
-    }
-    note.textContent = Drive.driveMode() === 'google'
-        ? 'Entrás con tu cuenta de Google. Para traer renders solo se leen tus archivos; el Studio guarda únicamente en su propia carpeta de tu Drive.'
-        : 'Se usa tu Google Drive conectado en Claude. Solo se bajan los renders y datos de cada espacio.';
-    const pick = document.getElementById('asDrivePickBtn');
-    if (pick) pick.style.display = Drive.driveMode() === 'google' ? '' : 'none';
-    const box = document.getElementById('asDriveSearchBox');
-    if (box && Drive.driveMode() !== 'google') box.open = true;
-    const df = projectData.driveFolder;
-    if (df && df.id) {
-        last.style.display = '';
-        last.innerHTML = '';
-        const sp = document.createElement('span'); sp.textContent = `☁️ ${df.title}`;
-        const b = document.createElement('div'); b.className = 'pm-btn pm-btn--primary'; b.textContent = 'Actualizar desde Drive';
-        b.addEventListener('click', async () => {
-            if (Drive.driveMode() === 'google' && !Drive.googleSignedIn()) {
-                try { await Drive.googleSignIn(); } catch (e) { document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e); return; }
-            }
-            importFromDrive(df);
-        });
-        last.append(sp, b);
-    } else last.style.display = 'none';
-    const input = document.getElementById('asDriveSearch');
-    // con Google, la carpeta se elige en la ventana de Drive; la búsqueda queda como alternativa
-    if (Drive.driveMode() !== 'google' && !list.dataset.loaded) { list.dataset.loaded = '1'; searchDrive(input.value); }
-}
-async function pickFromDrive() {
-    const note = document.getElementById('asDriveNote');
-    try {
-        const folder = await Drive.pickDriveFolder();
-        if (folder) importFromDrive(folder);
-    } catch (e) {
-        console.error(e);
-        note.textContent = Drive.driveErrorText(e);
-        const box = document.getElementById('asDriveSearchBox');
-        if (box && e?.code === 'picker_failed') box.open = true;
-    }
-}
-function showGoogleSignIn(msg) {
-    const list = document.getElementById('asDriveList');
-    list.innerHTML = '';
-    const b = document.createElement('div');
-    b.className = 'pm-btn pm-btn--primary';
-    b.style.textAlign = 'center';
-    b.textContent = 'Entrar con Google';
-    b.addEventListener('click', async () => {
-        try {
-            await Drive.googleSignIn();
-            delete list.dataset.loaded;
-            openDriveMode();
-        } catch (e) {
-            document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e);
-        }
-    });
-    list.appendChild(b);
-    if (msg) document.getElementById('asDriveNote').textContent = msg;
-}
-
-async function searchDrive(text) {
-    const list = document.getElementById('asDriveList');
-    if (Drive.driveMode() === 'google' && !Drive.googleSignedIn()) {
-        try { await Drive.googleSignIn(); } catch (e) { document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e); return; }
-    }
-    list.innerHTML = '<p class="pm-hint" style="text-align:center">Buscando en tu Drive…</p>';
-    try {
-        const folders = await Drive.findProjectFolders(text);
-        list.innerHTML = '';
-        if (!folders.length) { list.innerHTML = '<p class="pm-hint" style="text-align:center">No encontré carpetas con ese nombre.</p>'; return; }
-        folders.forEach(f => {
-            const row = document.createElement('div');
-            row.className = 'drive-row';
-            const n = document.createElement('span'); n.className = 'dr-name'; n.textContent = '📁 ' + f.title;
-            const d = document.createElement('span'); d.className = 'dr-date'; d.textContent = fmtDay(f.modifiedTime);
-            row.append(n, d);
-            row.addEventListener('click', () => importFromDrive({ id: f.id, title: f.title }));
-            list.appendChild(row);
-        });
-    } catch (e) {
-        console.error(e);
-        list.innerHTML = '';
-        if (e && e.code === 'google_signin') return showGoogleSignIn(Drive.driveErrorText(e));
-        document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e);
-    }
-}
-async function importFromDrive(folder) {
-    if (readOnly) return;
-    const progressEl = document.getElementById('asScenesProgress');
-    const fillEl = document.getElementById('asScenesProgressFill');
-    const statusEl = document.getElementById('asScenesStatus');
-    progressEl.style.display = '';
-    try {
-        const files = await Drive.loadProjectFolder(folder, (p, msg) => {
-            fillEl.style.width = `${Math.round(p * 100)}%`;
-            statusEl.textContent = msg;
-        });
-        if (!files.length) {
-            progressEl.style.display = 'none';
-            showMessage(`"${folder.title}" no tiene espacios del bridge`, 4000);
-            return;
-        }
-        projectData.driveFolder = { id: folder.id, title: folder.title };
-        await processProjectFolder(files, { container: 'asDriveList', auto: true });
-    } catch (e) {
-        console.error(e);
-        progressEl.style.display = 'none';
-        showMessage(Drive.driveErrorText(e), 5000);
-        document.getElementById('asDriveNote').textContent = Drive.driveErrorText(e);
-    }
-}
-window.importFromDrive = importFromDrive;
 
 // Sube/añade imágenes de planos al proyecto (sin duplicar nombres)
 async function addLevelFiles(files, statusEl) {
@@ -2746,28 +2560,15 @@ async function processImageFiles(fileList, containerId) {
         showMessage('Elegí imágenes JPG, PNG o WEBP', 3000);
         return;
     }
-    // Carpeta(s) de espacio del bridge arrastradas: se leen igual que en "Carpeta de proyecto"
-    if (all.some(f => (f.webkitRelativePath || '').includes('/'))) {
-        const bridge = await detectBridgePoints(all);
-        if (bridge.length) {
-            detectedScenes = bridge;
-            renderScenePreviewCards(containerId);
-            return;
-        }
-    }
     // Las 6 caras de un cubemap
-    const isBridgeName = f => BRIDGE_REF.test(f.name) || BRIDGE_RENDER.test(f.name) || BRIDGE_RENDER_X4.test(f.name);
     const faces = parseCubemapFolder(imgs.filter(f => detectFace(f.name)));
-    if (Object.keys(faces).length >= 6 && !imgs.some(isBridgeName)) {
+    if (Object.keys(faces).length >= 6) {
         const folder = ((imgs[0].webkitRelativePath || '').split('/').slice(-2, -1)[0]) || 'Escena';
         detectedScenes = [{ id: folder, name: cleanSceneName(folder), faces, faceCount: 6, type: 'cubemap' }];
         renderScenePreviewCards(containerId);
         return;
     }
-    // Cada imagen es una escena; si hay varias del mismo espacio (referencia + render), gana el render
-    let info = {};
-    const meta = all.find(f => f.name === '_espacio.json');
-    if (meta) { try { info = JSON.parse(await meta.text()); } catch (e) {} }
+    // Cada imagen es una escena; si hay varias con el mismo nombre, gana la más nueva
     const groups = new Map();
     for (const f of imgs) {
         const k = sceneKey(f.name);
@@ -2775,27 +2576,19 @@ async function processImageFiles(fileList, containerId) {
         groups.get(k).push(f);
     }
     for (const list of groups.values()) {
-        const ref = list.find(f => BRIDGE_REF.test(f.name));
-        const render = list.find(f => BRIDGE_RENDER_X4.test(f.name)) || list.find(f => BRIDGE_RENDER.test(f.name)) ||
-            list.filter(f => f !== ref).sort((a, b) => b.lastModified - a.lastModified)[0] || null;
-        const file = render || ref;
+        const file = list.slice().sort((a, b) => b.lastModified - a.lastModified)[0];
         const name = cleanSceneName(file.name);
-        const fromBridge = list.some(isBridgeName);
         // Si ya hay una escena con ese nombre, se actualiza su imagen en lugar de duplicarla
         const existing = projectData.scenes.find(x => x.id === name.replace(/[^\w\-. ]+/g, '_')) ||
                          projectData.scenes.find(x => sceneKey(x.name || '') === sceneKey(name));
-        const useMeta = groups.size === 1 && meta;
         detectedScenes.push({
-            id: existing ? existing.id : (fromBridge ? name.replace(/[^\w\-. ]+/g, '_') : name),
-            name: useMeta && info.nombre ? cleanSceneName(info.nombre) : (existing ? existing.name : name),
+            id: existing ? existing.id : name,
+            name: existing ? existing.name : name,
             equirectFile: file,
-            hasRender: fromBridge ? !!(render && !BRIDGE_REF.test(render.name)) : true,
-            isX4: !!(render && BRIDGE_RENDER_X4.test(render.name)),
-            description: useMeta ? (info.descripcion || '').trim() : '',
-            iaPrompt: useMeta ? (info.indicaciones_ia || '').trim() : '',
-            yaw: useMeta && typeof info.yaw_inicial === 'number' ? -info.yaw_inicial : 0,
-            fovDeg: useMeta ? (info.fov || 0) : 0,
-            fromBridge,
+            hasRender: true,
+            description: '',
+            yaw: 0,
+            fovDeg: 0,
             updatesExisting: !!existing,
             faceCount: 1,
             type: 'equirect'
@@ -2866,11 +2659,8 @@ function renderScenePreviewCards(containerId) {
                 ? `✓ 6 caras detectadas`
                 : `⚠ Faltan: ${missing.join(', ')}`;
         } else {
-            const exists = sc.updatesExisting || (sc.fromBridge && projectData.scenes.some(x => x.id === sc.id));
-            meta.textContent = sc.fromBridge
-                ? (sc.hasRender ? (sc.isX4 ? '✓ Render IA mejorado x4' : '✓ Render IA') : '⚠ Sin render IA todavía · se usa la referencia de SketchUp') + (exists ? ' · actualiza la escena existente' : '')
-                : '✓ Imagen 360°' + (exists ? ' · reemplaza la imagen de la escena existente' : ' · escena nueva');
-            if (sc.fromBridge && !sc.hasRender) meta.className = 'as-scene-meta warn';
+            const exists = sc.updatesExisting;
+            meta.textContent = '✓ Imagen 360°' + (exists ? ' · reemplaza la imagen de la escena existente' : ' · escena nueva');
         }
 
         info.appendChild(nameInput);
@@ -2906,7 +2696,7 @@ function renderScenePreviewCards(containerId) {
 async function confirmAddScenes() {
     if (addingScenes) return;
     const toAdd = detectedScenes.filter(s => s.type === 'equirect' || s.faceCount >= 6);
-    const levelsToAdd = (addScenesMode === 'project' || addScenesMode === 'drive') ? detectedLevels : [];
+    const levelsToAdd = addScenesMode === 'project' ? detectedLevels : [];
     if (toAdd.length === 0 && levelsToAdd.length === 0) { showMessage('No hay escenas válidas para añadir', 2500); return; }
     if (readOnly) return;
     closeSceneUndo();
@@ -2935,9 +2725,9 @@ async function confirmAddScenes() {
         fillEl.style.width = `${pct}%`;
         statusEl.textContent = `Procesando "${sc.name}" (${i + 1}/${toAdd.length})...`;
 
-        // Un espacio del bridge que ya está en el proyecto: solo se actualiza su imagen
+        // Una escena que ya está en el proyecto: solo se actualiza su imagen
         // (se conservan links, directrices, posición en el plano y comentarios)
-        const existing = (sc.fromBridge || sc.updatesExisting) ? projectData.scenes.find(x => x.id === sc.id) : null;
+        const existing = sc.updatesExisting ? projectData.scenes.find(x => x.id === sc.id) : null;
         const sceneId = existing ? existing.id : getUniqueId(sc.id);
         const base = `project/${sceneId}/1/`;
 
@@ -2959,22 +2749,15 @@ async function confirmAddScenes() {
             }
             if (existing) {
                 updated++;
-                if (sc.fromBridge) existing.renderIA = !!sc.hasRender;
-                if (sc.iaPrompt) existing.iaPrompt = sc.iaPrompt;
-                // la descripción del bridge solo completa: lo que escribiste en el Studio se respeta
-                if (sc.description && !(existing.comment || '').trim()) existing.comment = sc.description;
                 continue;
             }
             added++;
 
-            // vista inicial cómoda en el visor (la de la cámara de SketchUp suele ser muy cerrada)
+            // vista inicial cómoda en el visor
             const fov = sc.fovDeg ? Math.max(1.1, Math.min(1.9, sc.fovDeg / 50)) : 1.2;
             projectData.scenes.push({
                 id: sceneId,
                 name: sc.name || sceneId,
-                renderIA: sc.fromBridge ? !!sc.hasRender : undefined,
-                iaPrompt: sc.iaPrompt || undefined,
-                comment: sc.description || undefined,
                 initialViewParameters: { yaw: sc.yaw || 0, pitch: 0, fov },
                 planPosition: { x: 0.5, y: 0.5 },
                 planOrientation: 0,
@@ -3043,9 +2826,6 @@ function initAddScenesModal() {
             if (files.length) await processProjectFolder(files);
         } catch (err) { console.error(err); showMessage('No se pudo leer la carpeta arrastrada', 3000); }
     });
-    document.getElementById('asDrivePickBtn')?.addEventListener('click', pickFromDrive);
-    document.getElementById('asDriveSearchBtn')?.addEventListener('click', () => searchDrive(document.getElementById('asDriveSearch').value));
-    document.getElementById('asDriveSearch')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchDrive(e.target.value); });
 
     // Escena suelta / imágenes 360°: elegir imágenes (o arrastrar imágenes o la carpeta del espacio)
     [['asSingleDZ', 'asSingleInput', 'asSinglePreview'], ['asEquirectDZ', 'asEquirectInput', 'asEquirectPreview']].forEach(([dzId, inId, prevId]) => {
@@ -4209,9 +3989,6 @@ function setReadOnly(on) {
 async function init() {
     const cloud = await Cloud.initCloud();
     await Drive.initDrive();
-    // Traer renders desde Drive: ahora vive dentro del menú Archivo
-    if (Drive.driveReady()) document.body.classList.add('gdrive-read');
-    document.getElementById('driveScenesBtn')?.addEventListener('click', () => { if (!readOnly) openAddScenesAt('drive'); });
     const params = new URLSearchParams(location.search);
 
     if (cloud) {

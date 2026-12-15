@@ -3311,13 +3311,3 @@ body.gdrive-read #fileMenu #driveScenesBtn { display: flex; }
 #variantBar .vb-del:hover { opacity: 1; }
 #variantBar .vb-add { border: 1px dashed rgba(255,255,255,.45) !important; color: #fff !important; }
 #variantBar .vb-chip span[contenteditable="true"] { outline: none; border-bottom: 1px solid #fff; cursor: text; }
-
-/* ---------- v1.5.4: DRIVE CON VENTANA PARA ELEGIR CARPETA ---------- */
-.drive-pick { display: block; text-align: center; padding: 14px; font-size: 15px; }
-.drive-search-box { margin-top: 10px; color: rgba(255,255,255,.7); font-size: 13px; }
-.drive-search-box summary { cursor: pointer; list-style: none; text-align: center; padding: 4px; }
-.drive-search-box summary::-webkit-details-marker { display: none; }
-.drive-search-box summary:hover { color: #fff; text-decoration: underline; }
-.drive-search-box .drive-search { margin-top: 8px; }
-.picker-dialog-bg { z-index: 2000000 !important; }
-.picker-dialog { z-index: 2000001 !important; }
