@@ -251,6 +251,7 @@ export function initBlueprintDraggable() {
 
 // ==================== MARCADORES ====================
 function renderMarkers() {
+    renderPlanScenes();
     if (!blueprintMarkersContainer) return;
     blueprintMarkersContainer.innerHTML = '';
     const markers = getLevelMarkers();
@@ -266,6 +267,88 @@ function renderMarkers() {
         updateMarkerPosition(markerDiv, marker.x, marker.y);
         makeMarkerDraggable(markerDiv, idx);
     });
+}
+
+// ==================== ESPACIOS EN EL PLANO ====================
+// Puntos de las demás escenas del nivel: un toque lleva a esa escena.
+// Con "Unir espacios" activo, un toque crea (o quita) el vínculo de ida y vuelta.
+let linkMode = false;
+export const getPlanAspect = () => blueprintImage?.naturalWidth ? blueprintImage.naturalHeight / blueprintImage.naturalWidth : 1;
+window.getPlanAspect = getPlanAspect;
+
+function planPx(x, y) {
+    const rect = blueprintImage.getBoundingClientRect();
+    const wr = blueprintImage.parentElement.getBoundingClientRect();
+    return { x: rect.left - wr.left + x * rect.width, y: rect.top - wr.top + y * rect.height };
+}
+
+function renderPlanScenes() {
+    const layer = document.getElementById('blueprintScenes');
+    if (!layer) return;
+    layer.innerHTML = '';
+    if (!blueprintImageLoaded || !blueprintImage.complete) return;
+    const L = getCurrentLevel();
+    const editing = !isRO() && !document.body.classList.contains('presentation');
+    const on = (s) => s && (s.level ?? 0) === L && s.planPosition;
+    const cur = projectData.scenes[currentSceneIndex];
+    // vínculos dibujados como líneas (solo al editar)
+    if (editing) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg');
+        svg.classList.add('bp-links');
+        const seen = new Set();
+        projectData.scenes.forEach((s, i) => {
+            if (!on(s)) return;
+            (s.linkHotspots || []).forEach(h => {
+                const t = projectData.scenes[h.targetIndex];
+                const key = [i, h.targetIndex].sort((a, b) => a - b).join('-');
+                if (!on(t) || seen.has(key)) return;
+                seen.add(key);
+                const both = (t.linkHotspots || []).some(x => x.targetIndex === i);
+                const p = planPx(s.planPosition.x, s.planPosition.y), q = planPx(t.planPosition.x, t.planPosition.y);
+                const ln = document.createElementNS(NS, 'line');
+                ln.setAttribute('x1', p.x); ln.setAttribute('y1', p.y); ln.setAttribute('x2', q.x); ln.setAttribute('y2', q.y);
+                if (!both) ln.classList.add('one-way');
+                if (i === currentSceneIndex || h.targetIndex === currentSceneIndex) ln.classList.add('current');
+                svg.appendChild(ln);
+            });
+        });
+        layer.appendChild(svg);
+    }
+    projectData.scenes.forEach((s, i) => {
+        if (i === currentSceneIndex || !on(s) || s.showDot === false) return;
+        const d = document.createElement('button');
+        d.type = 'button';
+        d.className = 'bp-scene-dot';
+        if (linkMode && cur && (cur.linkHotspots || []).some(h => h.targetIndex === i)) d.classList.add('linked');
+        const label = s.name || s.id;
+        d.title = linkMode ? `Unir con ${label}` : `Ir a ${label}`;
+        d.setAttribute('aria-label', d.title);
+        const tip = document.createElement('span');
+        tip.textContent = label;
+        d.appendChild(tip);
+        const p = planPx(s.planPosition.x, s.planPosition.y);
+        d.style.left = `${p.x}px`;
+        d.style.top = `${p.y}px`;
+        d.addEventListener('pointerdown', e => e.stopPropagation());
+        d.addEventListener('mousedown', e => e.stopPropagation());
+        d.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (linkMode && !isRO()) window.toggleSceneLink?.(i);
+            else window.goToSceneFromPlan?.(i);
+        });
+        layer.appendChild(d);
+    });
+}
+window.renderPlanScenes = renderPlanScenes;
+window.setPlanLinkMode = (on) => setPlanLinkMode(on);
+
+export function setPlanLinkMode(on) {
+    linkMode = !!on && !isRO();
+    document.getElementById('blueprintLinkBtn')?.classList.toggle('active', linkMode);
+    document.getElementById('blueprintContainer')?.classList.toggle('link-mode', linkMode);
+    if (linkMode) showMessage('Unir espacios: tocá en el plano los espacios que se ven desde acá. Tocá de nuevo uno unido para separarlo.', 5000);
+    renderPlanScenes();
 }
 
 function updateMarkerPosition(markerDiv, x, y) {
@@ -805,6 +888,10 @@ function bindControls() {
         const f = e.target.files?.[0];
         e.target.value = '';
         if (f && window.replaceLevelFile) await window.replaceLevelFile(f);
+    });
+    document.getElementById('blueprintLinkBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setPlanLinkMode(!linkMode);
     });
     lvlInput?.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);

@@ -90,11 +90,13 @@ function clearBlobs() {
 function hasImage(path) {
     return !!(sceneImageBlobs[path] || (projectData && projectData.assetMap && projectData.assetMap[path]));
 }
+// En el visor para clientes los archivos del recorrido están en recorridos/<nombre>/
+const SERVER_BASE = window.PROJECT_BASE || '';
 export function resolveUrl(path) {
     if (sceneImageBlobs[path]) return blobURL(sceneImageBlobs[path]);
     const id = projectData && projectData.assetMap && projectData.assetMap[path];
     if (id) return Cloud.assetUrl(id);
-    return path;
+    return SERVER_BASE + path;
 }
 window.resolveUrl = resolveUrl;
 
@@ -589,7 +591,7 @@ async function resolveFaceUrls(base) {
         if (!found) {
             for (const ext of exts) {
                 try {
-                    const resp = await fetch(`${base}${f}.${ext}`, { method: 'HEAD' });
+                    const resp = await fetch(`${SERVER_BASE}${base}${f}.${ext}`, { method: 'HEAD' });
                     if (resp.ok) { found = `${base}${f}.${ext}`; break; }
                 } catch (e) {}
             }
@@ -816,6 +818,8 @@ function closeAllPanels() {
     if (blueprintControls) blueprintControls.classList.remove('enabled');
     if (blueprintEyeBtn) blueprintEyeBtn.classList.remove('enabled');
     if (blueprintAreaBtn) blueprintAreaBtn.classList.remove('enabled');
+    document.getElementById('blueprintLinkBtn')?.classList.remove('enabled');
+    window.setPlanLinkMode?.(false);
 }
 
 function toggleSceneList() {
@@ -847,10 +851,11 @@ function toggleBlueprint() {
             blueprintConfigToggle.classList.add('enabled');
             if (blueprintEyeBtn) blueprintEyeBtn.classList.add('enabled');
             if (blueprintAreaBtn) blueprintAreaBtn.classList.add('enabled');
+            document.getElementById('blueprintLinkBtn')?.classList.add('enabled');
             document.getElementById('addPlanBtn')?.classList.add('enabled');
             document.getElementById('replacePlanBtn')?.classList.add('enabled');
         };
-        preloadBlueprintImage().then(() => { open(); updateBlueprintRotation(); })
+        preloadBlueprintImage().then(() => { open(); updateBlueprintRotation(); window.renderPlanScenes?.(); })
             .catch(() => showMessage(projectData.levels?.length ? 'No se pudo cargar el plano' : 'Este proyecto todavía no tiene planos', 3000));
     } else {
         if (blueprintConfigToggle) blueprintConfigToggle.classList.remove('enabled');
@@ -1999,6 +2004,47 @@ function previewPlanReplace({ newImg, pts, fit, good, identity, oldName }) {
 
 window.replaceLevelFile = (file) => replaceLevelFile(file).catch(e => { console.error(e); showMessage('No se pudo actualizar el plano', 4000); });
 
+// ==========================================
+// NAVEGAR Y VINCULAR DESDE EL PLANO
+// ==========================================
+// Yaw de la cámara en la escena a cuando mira hacia la escena b, según el plano
+function planTowardYaw(a, b) {
+    const k = window.getPlanAspect?.() || 1;   // alto/ancho de la imagen del plano
+    const H = Math.atan2(b.planPosition.x - a.planPosition.x, -(b.planPosition.y - a.planPosition.y) * k);
+    return (a.initialViewParameters?.yaw || 0) + (a.planOrientation || 0) * Math.PI / 180 - H;
+}
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+const LINK_PITCH = -8 * Math.PI / 180;   // un poco hacia el piso, como los vínculos que ya tenés
+
+window.goToSceneFromPlan = (i) => {
+    if (transitioning || i === currentSceneIndex || !projectData.scenes[i]) return;
+    const a = projectData.scenes[currentSceneIndex], b = projectData.scenes[i];
+    // como si se tocara un vínculo en esa dirección: la vista sigue hacia adelante
+    navigateToScene(i, isSceneAligned(a) ? { yaw: wrapPi(planTowardYaw(a, b) - Math.PI), pitch: 0 } : null);
+};
+
+// Une (o separa) la escena actual con la escena j, en los dos sentidos
+window.toggleSceneLink = (j) => {
+    const i = currentSceneIndex;
+    const A = projectData.scenes[i], B = projectData.scenes[j];
+    if (!A || !B || i === j || readOnly) return;
+    const ab = A.linkHotspots.some(h => h.targetIndex === j), ba = B.linkHotspots.some(h => h.targetIndex === i);
+    if (ab && ba) {
+        A.linkHotspots = A.linkHotspots.filter(h => h.targetIndex !== j);
+        B.linkHotspots = B.linkHotspots.filter(h => h.targetIndex !== i);
+        showMessage(`Se quitó el vínculo ${A.name || A.id} ⇄ ${B.name || B.id}`, 2500);
+    } else {
+        const mk = (from, to, t) => ({ id: `link_${Date.now()}_${Math.random()}`, yaw: wrapPi(planTowardYaw(from, to) - Math.PI), pitch: LINK_PITCH, targetIndex: t });
+        if (!ab) A.linkHotspots.push(mk(A, B, j));
+        if (!ba) B.linkHotspots.push(mk(B, A, i));
+        showMessage(`${A.name || A.id} ⇄ ${B.name || B.id} vinculados ✓ · si alguno no cae en la puerta, arrastralo`, 3500);
+    }
+    renderHotspots();
+    updateHotspotPositions();
+    saveToLocalStorage();
+    window.renderPlanScenes?.();
+};
+
 function uploadErrorText(err) {
     const code = err && err.code;
     if (code === 'too_large') return 'Imagen demasiado grande (máx. 20 MB)';
@@ -2350,7 +2396,8 @@ function handleSaveChanges() {
     exportProjectAsZip();
 }
 
-async function exportProjectAsZip() {
+// prefix: carpeta dentro del ZIP (para el link del cliente: recorridos/<nombre>/)
+async function exportProjectAsZip({ prefix = '', filename: forcedName = null, doneMsg = 'Proyecto exportado ✓' } = {}) {
     showMessage('Preparando ZIP...', 0);
     const zip = new JSZip();
 
@@ -2359,11 +2406,11 @@ async function exportProjectAsZip() {
     const added = new Set();
     const addPath = async (path) => {
         if (added.has(path)) return true;
-        if (sceneImageBlobs[path]) { zip.file(path, sceneImageBlobs[path]); added.add(path); return true; }
+        if (sceneImageBlobs[path]) { zip.file(prefix + path, sceneImageBlobs[path]); added.add(path); return true; }
         if (!hasImage(path) && Cloud.isCloud()) return false;
         try {
             const r = await fetch(resolveUrl(path));
-            if (r.ok) { zip.file(path, await r.blob()); added.add(path); return true; }
+            if (r.ok) { zip.file(prefix + path, await r.blob()); added.add(path); return true; }
         } catch (e) {}
         return false;
     };
@@ -2378,7 +2425,7 @@ async function exportProjectAsZip() {
             }
         }
         if (!Cloud.isCloud()) {
-            try { const r = await fetch(`project/${s.id}/info.txt`); if (r.ok) zip.file(`project/${s.id}/info.txt`, await r.text()); } catch(e) {}
+            try { const r = await fetch(`project/${s.id}/info.txt`); if (r.ok) zip.file(`${prefix}project/${s.id}/info.txt`, await r.text()); } catch(e) {}
         }
     }
 
@@ -2389,19 +2436,19 @@ async function exportProjectAsZip() {
     // data.js sin el mapa de la nube (es interno de esta instalación)
     const exportData = JSON.parse(JSON.stringify(projectData));
     delete exportData.assetMap;
-    zip.file('data.js', `var APP_DATA = ${JSON.stringify(exportData, null, 4)};\n`);
+    zip.file(prefix + 'data.js', `var APP_DATA = ${JSON.stringify(exportData, null, 4)};\n`);
 
     const content = await zip.generateAsync({ type: 'blob' }, (meta) => {
         showMessage(`Generando ZIP... ${Math.round(meta.percent)}%`, 0);
     });
-    const filename = `${(projectData.name || 'proyecto').replace(/[^\w\-]+/g,'_')}.zip`;
+    const filename = forcedName || `${(projectData.name || 'proyecto').replace(/[^\w\-]+/g,'_')}.zip`;
     const dl = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
     if (dl) {
         try {
             showMessage('');
             await dl.save({ filename, data: content });
-            dirtySinceExport = false;
-            showMessage('Proyecto exportado ✓', 3000);
+            if (!prefix) dirtySinceExport = false;
+            showMessage(doneMsg, 4000);
         } catch (e) {
             showMessage(e && e.code === 'declined' ? 'Descarga cancelada' : 'No se pudo descargar el ZIP', 3000);
         }
@@ -2416,8 +2463,8 @@ async function exportProjectAsZip() {
     a.remove();
     // Revocar enseguida cancelaba la descarga en algunos navegadores
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    dirtySinceExport = false;
-    showMessage('Proyecto exportado ✓', 3000);
+    if (!prefix) dirtySinceExport = false;
+    showMessage(doneMsg, 4000);
 }
 let dirtySinceExport = false;
 // Versión web: avisar antes de cerrar si hay cambios sin exportar (no quedan guardados en el servidor)
@@ -3287,8 +3334,10 @@ function initSettingsPanel() {
     const panel = document.getElementById('settingsPanel');
     btn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        panel.classList.toggle('enabled');
-        btn.classList.toggle('enabled', panel.classList.contains('enabled'));
+        const was = panel.classList.contains('enabled');
+        if (!was) { closeAllPanels(); openYawLimitPanel(false); }   // así no queda tapado por los botones del plano
+        panel.classList.toggle('enabled', !was);
+        btn.classList.toggle('enabled', !was);
         syncSettingsPanel();
     });
     document.getElementById('settingsPanelClose')?.addEventListener('click', () => {
@@ -3309,11 +3358,41 @@ function initSettingsPanel() {
         navigateToScene((currentSceneIndex + 1) % n, { yaw: cameraYaw + Math.PI, pitch: 0 });
     });
     document.getElementById('presentationBtn')?.addEventListener('click', () => setPresentation(true));
+    document.getElementById('publishBtn')?.addEventListener('click', publishForClient);
+}
+
+// ==========================================
+// LINK PARA EL CLIENTE
+// ==========================================
+// Arma un ZIP con recorridos/<nombre>/ (datos + imágenes). Se descomprime dentro de
+// private/360studio/ en la carpeta de la web y, al subirlo, queda en visor.html?r=<nombre>
+const slugify = s => String(s || 'recorrido').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'recorrido';
+
+async function publishForClient() {
+    if (!projectData.scenes.length) { showMessage('El proyecto no tiene escenas', 2500); return; }
+    if (!projectData.publishSlug) {
+        projectData.publishSlug = `${slugify(projectData.name)}-${Math.random().toString(36).slice(2, 6)}`;
+        saveToLocalStorage();
+    }
+    const slug = projectData.publishSlug;
+    const origin = /mjvstudio\.com$/.test(location.hostname) ? location.origin : 'https://www.mjvstudio.com';
+    const link = `${origin}/private/360studio/visor.html?r=${slug}`;
+    const ok = await uiAsk({
+        title: 'Link para el cliente',
+        text: `Se descarga "recorrido-${slug}.zip". Descomprimilo dentro de la carpeta private/360studio de tu web (eligiendo "Extraer aquí") y hacé commit y push. El link va a ser:\n\n${link}\n\nEl cliente solo puede mirar: no ve herramientas de edición ni necesita usuario. Si cambiás el recorrido, volvé a publicarlo: el link sigue siendo el mismo.`,
+        okLabel: 'Descargar ZIP'
+    });
+    if (!ok) return;
+    try { await navigator.clipboard?.writeText(link); } catch (e) {}
+    await exportProjectAsZip({ prefix: `recorridos/${slug}/`, filename: `recorrido-${slug}.zip`, doneMsg: 'ZIP listo · el link quedó copiado' });
 }
 
 // Modo presentación: oculta todas las herramientas de edición
 function setPresentation(on) {
+    if (!on && window.STUDIO_VIEWER) return;   // el cliente no puede pasar a editar
     document.body.classList.toggle('presentation', on);
+    if (on && window.STUDIO_VIEWER) { closeAllPanels(); return; }
     if (on) {
         closeAllPanels();
         document.getElementById('settingsPanel')?.classList.remove('enabled');
@@ -3425,6 +3504,11 @@ async function init() {
         if (!last || !await openLocalProject(last)) loadScene(0);
     }
     if (params.get('view') === '1') setPresentation(true);
+    if (window.STUDIO_VIEWER) {
+        document.body.classList.add('viewer');
+        setReadOnly(true);
+        setPresentation(true);
+    }
     
     window.getHotspotWorldPos = (yawRad, pitchRad) => {
         const baseX = Math.sin(yawRad) * Math.cos(pitchRad) * WF.radius;
@@ -3450,7 +3534,7 @@ async function init() {
         const known = exts.find(e => hasImage(base + e));
         if (known) img.src = resolveUrl(base + known);
         else {
-            const tryNext = (i) => { if (i >= exts.length) return; img.onerror = () => tryNext(i + 1); img.src = base + exts[i]; };
+            const tryNext = (i) => { if (i >= exts.length) return; img.onerror = () => tryNext(i + 1); img.src = SERVER_BASE + base + exts[i]; };
             tryNext(0);
         }
         thumbDiv.appendChild(img);
@@ -3573,7 +3657,7 @@ function applyInitialView(sceneData, view) {
 
 function loadInfoText(sceneId) {
     if (Cloud.isCloud()) { infoTextContent.textContent = 'No hay información adicional para esta escena.'; return; }
-    fetch(`project/${sceneId}/info.txt`)
+    fetch(`${SERVER_BASE}project/${sceneId}/info.txt`)
         .then(res => res.ok ? res.text() : null)
         .then(text => {
             if (text) infoTextContent.textContent = text;
