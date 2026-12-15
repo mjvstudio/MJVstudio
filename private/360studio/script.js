@@ -482,7 +482,9 @@ function initYawLimitPanel() {
     document.getElementById('yawLimitBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         if (readOnly || !projectData.scenes.length) { showMessage('Primero añadí una escena', 2000); return; }
-        openYawLimitPanel(!panel.classList.contains('enabled'));
+        const opening = !panel.classList.contains('enabled');
+        if (opening) closeAllPanels();   // cierra la lista de escenas, el plano y los demás paneles
+        openYawLimitPanel(opening);
     });
     document.getElementById('yawLimitClose')?.addEventListener('click', () => openYawLimitPanel(false));
     const mark = (side) => {
@@ -872,6 +874,10 @@ window.navigateToScene = navigateToScene;
 // ==========================================
 function closeAllPanels() {
     window.hidePlanPreview?.();
+    // también los paneles flotantes de configuración: nunca quedan dos cosas encimadas
+    document.getElementById('settingsPanel')?.classList.remove('enabled');
+    document.getElementById('settingsBtn')?.classList.remove('enabled');
+    if (typeof openYawLimitPanel === 'function' && document.getElementById('yawLimitPanel')?.classList.contains('enabled')) openYawLimitPanel(false);
     sceneListEl.classList.remove('enabled');
     sceneListToggle.classList.remove('enabled');
     document.getElementById('addScenesBtn')?.classList.remove('enabled');
