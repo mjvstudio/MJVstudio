@@ -1,8 +1,12 @@
 /* =====================================================================
    GOOGLE DRIVE EN EL 360 STUDIO (tu web)
 
-   Sirve para Archivo → "Guardar en Google Drive" (elegís la carpeta), "Abrir desde Google
-   Drive" y "Cargar escenas desde Google Drive" (elegís la carpeta con las imágenes).
+   Cada proyecto vive en una carpeta "<Proyecto> - 360studio" en el lugar de tu Drive que elijas:
+     proyecto.mjv360.json  · configuración del recorrido (se guarda sola)
+     Renders/              · subí acá las imágenes 360° o carpetas con las 6 caras
+     Planos/               · los planos
+     _studio/              · lo que genera el Studio para el visor (no hace falta tocarla)
+   Cuando cambia algo en Renders o Planos, aparece un puntito en la lista de escenas para actualizar.
    El Studio puede ver tus carpetas, pero solo modifica los archivos que él mismo crea.
 
    CONFIGURACIÓN (ya hecha): proyecto "MJV 360 Studio" en console.cloud.google.com con

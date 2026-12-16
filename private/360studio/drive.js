@@ -49,15 +49,20 @@ function loadGapiPicker() {
     });
 }
 export async function pickDriveFolder(title = 'Elegí una carpeta') {
+    const r = await openPicker({ title, folders: true });
+    return r ? r[0] : null;
+}
+// Imágenes (varias): parent = carpeta donde arranca la ventana
+export async function pickDriveImages(title = 'Elegí las imágenes', parent = 'root') {
+    return openPicker({ title, folders: false, parent });
+}
+async function openPicker({ title, folders, parent = 'root' }) {
     if (mode !== 'google') throw { code: 'picker_failed' };
     if (!googleSignedIn()) await googleSignIn();
     await loadGapiPicker();
     const P = google.picker;
     return new Promise((resolve) => {
-        const mine = new P.DocsView(P.ViewId.FOLDERS).setParent('root').setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Mi unidad');
-        const shared = new P.DocsView(P.ViewId.FOLDERS).setOwnedByMe(false).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Compartido conmigo');
         const b = new P.PickerBuilder()
-            .addView(mine).addView(shared)
             .setOAuthToken(gToken)
             .setAppId(String(gcfg().clientId).split('-')[0])
             .setLocale('es')
@@ -66,10 +71,19 @@ export async function pickDriveFolder(title = 'Elegí una carpeta') {
             .setCallback((r) => {
                 const a = r[P.Response.ACTION];
                 if (a === P.Action.PICKED) {
-                    const f = r[P.Response.DOCUMENTS]?.[0];
-                    resolve(f ? { id: f[P.Document.ID], title: f[P.Document.NAME] } : null);
+                    const docs = (r[P.Response.DOCUMENTS] || []).map(f => ({ id: f[P.Document.ID], title: f[P.Document.NAME],
+                        mimeType: f[P.Document.MIME_TYPE], parentId: f[P.Document.PARENT_ID] }));
+                    resolve(docs.length ? docs : null);
                 } else if (a === P.Action.CANCEL) resolve(null);
             });
+        if (folders) {
+            b.addView(new P.DocsView(P.ViewId.FOLDERS).setParent('root').setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Mi unidad'));
+            b.addView(new P.DocsView(P.ViewId.FOLDERS).setOwnedByMe(false).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER).setLabel('Compartido conmigo'));
+        } else {
+            b.addView(new P.DocsView(P.ViewId.DOCS).setParent(parent).setIncludeFolders(true).setMimeTypes('image/jpeg,image/png,image/webp').setLabel('Carpeta del proyecto'));
+            b.addView(new P.DocsView(P.ViewId.DOCS).setParent('root').setIncludeFolders(true).setMimeTypes('image/jpeg,image/png,image/webp').setLabel('Mi unidad'));
+            b.enableFeature(P.Feature.MULTISELECT_ENABLED);
+        }
         if (gcfg().apiKey) b.setDeveloperKey(gcfg().apiKey);
         b.build().setVisible(true);
     });
@@ -129,7 +143,7 @@ export function driveErrorText(e) {
     if (c === 'server_unavailable') return 'Google Drive no responde ahora. Probá en unos segundos.';
     if (c === 'drive_conflict') return 'Este proyecto se guardó en Drive desde otro lado. Abrilo de nuevo desde Drive o guardalo igual.';
     if (c === 'picker_failed') return 'No se pudo abrir la ventana de Google Drive.';
-    if (c === 'no_images') return 'Esa carpeta no tiene imágenes.';
+    if (c === 'not_linked') return 'Este proyecto todavía no está vinculado a una carpeta de Drive.';
     if (c === 'not_found') return 'No se encontró el archivo en Drive.';
     return 'No se pudo leer Google Drive.';
 }
@@ -138,46 +152,15 @@ const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 
 // ==========================================
-// CARGAR ESCENAS DESDE UNA CARPETA DE DRIVE
-// ==========================================
-// Devuelve File[] con webkitRelativePath "<Carpeta>/<sub>/<archivo>", igual que al elegir
-// la carpeta en la compu, así se usa el mismo proceso de importación.
-const isImg = f => /^image\/(jpeg|png|webp)$/.test(f.mimeType || '') || /\.(jpe?g|png|webp)$/i.test(f.title || '');
-export async function loadDriveFolderImages(folder, onProgress = () => {}) {
-    onProgress(0, 'Leyendo la carpeta en Drive…');
-    const picks = [];
-    const walk = async (id, path, depth) => {
-        const items = await gList(`'${q(id)}' in parents and trashed = false`);
-        for (const f of items) {
-            if (f.mimeType === FOLDER) { if (depth < 4 && !/^[._]/.test(f.title)) await walk(f.id, `${path}/${f.title}`, depth + 1); }
-            else if (isImg(f)) picks.push({ f, path: `${path}/${f.title}` });
-            if (picks.length >= 400) return;
-        }
-    };
-    await walk(folder.id, folder.title || 'Drive', 0);
-    if (!picks.length) throw { code: 'no_images' };
-    const files = new Array(picks.length);
-    let i = 0, done = 0;
-    const worker = async () => {
-        while (i < picks.length) {
-            const k = i++;
-            const { f, path } = picks[k];
-            const blob = await greq(`${GAPI}/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`, { as: 'blob' });
-            const file = new File([blob], f.title, { type: f.mimeType || blob.type || '', lastModified: Date.parse(f.modifiedTime) || Date.now() });
-            Object.defineProperty(file, 'webkitRelativePath', { value: path });
-            files[k] = file;
-            onProgress(++done / picks.length, `Bajando de Drive ${done}/${picks.length}…`);
-        }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    return files;
-}
-
-// ==========================================
 // GUARDAR PROYECTOS EN DRIVE (solo en tu web, con la cuenta de Google)
 // ==========================================
-// <carpeta que elegís> / <Proyecto> / proyecto.mjv360.json + imágenes
-// meta (projectData.drive) = { parentId, parentName, folderId, jsonId, modified, assets: { ruta: fileId } }
+// <carpeta que elegís> / "<Proyecto> - 360studio" /
+//      proyecto.mjv360.json   (configuración del recorrido)
+//      Renders/               (lo que subís vos: imágenes 360° o carpetas con 6 caras)
+//      Planos/                (los planos)
+//      _studio/               (lo que genera el Studio para el visor: caras convertidas, planos guardados)
+// meta (projectData.drive) = { folderId, folderName, rendersId, planosId, dataId, jsonId, modified,
+//                              assets: { ruta: fileId }, sources: { clave: {...} } }
 const UP = 'https://www.googleapis.com/upload/drive/v3/files';
 const uploaded = new Map();    // ruta -> blob ya subido en esta sesión
 
@@ -209,14 +192,127 @@ const mimeOf = p => /\.png$/i.test(p) ? 'image/png' : /\.webp$/i.test(p) ? 'imag
 
 export const canSaveToDrive = () => mode === 'google';
 
+const IMG_RE = /\.(jpe?g|png|webp)$/i;
+const isImg = f => /^image\/(jpeg|png|webp)$/.test(f.mimeType || '') || IMG_RE.test(f.title || '');
+const SUBS = [['rendersId', 'Renders', 'renders'], ['planosId', 'Planos', 'planos'], ['dataId', '_studio', 'data']];
+
+// Crea "<nombre> - 360studio" con Renders, Planos y _studio adentro
+export async function createProjectFolder(parentId, name) {
+    const title = `${String(name || 'Proyecto').trim()} - 360studio`;
+    const main = await gFolder(title, [parentId], { mjv360: 'project' });
+    const meta = { folderId: main.id, folderName: title, assets: {}, sources: {} };
+    await ensureProjectStructure(meta);
+    return meta;
+}
+// Se asegura de que existan Renders, Planos y _studio (los reconoce aunque los hayas creado vos)
+export async function ensureProjectStructure(meta) {
+    if (meta.rendersId && meta.planosId && meta.dataId) return meta;
+    const kids = await gList(`'${q(meta.folderId)}' in parents and mimeType = '${FOLDER}' and trashed = false`, 200);
+    for (const [key, name, prop] of SUBS) {
+        if (meta[key]) continue;
+        const found = kids.find(k => k.title.trim().toLowerCase() === name.toLowerCase());
+        meta[key] = found ? found.id : (await gFolder(name, [meta.folderId], { mjv360: prop })).id;
+    }
+    meta.sources = meta.sources || {};
+    return meta;
+}
+// Mira una carpeta elegida: si tiene un proyecto del Studio devuelve su JSON
+export async function inspectFolder(folderId) {
+    const kids = await gList(`'${q(folderId)}' in parents and trashed = false`, 500);
+    const json = kids.find(k => k.title === 'proyecto.mjv360.json');
+    return { jsonId: json?.id || null, isEmpty: !kids.length };
+}
+
+// Lo que hay hoy en Renders y Planos, agrupado en "unidades":
+//  R/<archivo>          imagen 360° suelta
+//  R/<carpeta>/         carpeta con las 6 caras (una escena)
+//  R/<carpeta>/<arch>   imagen 360° dentro de una subcarpeta
+//  P/<archivo>          plano
+export async function scanSources(meta) {
+    const units = {};
+    const add = (key, kind, files, name) => {
+        units[key] = { key, kind, name, files, ids: files.map(f => f.id).sort().join(','),
+            mod: files.map(f => f.modifiedTime || '').sort().pop() || '' };
+    };
+    const faceOf = (fn) => {
+        const n = fn.toLowerCase().replace(/\.(jpg|jpeg|png|webp)$/, '');
+        if (/right|_r$|_px/.test(n)) return 'right';
+        if (/left|_l$|_nx/.test(n)) return 'left';
+        if (/up|top|_u$|_py/.test(n)) return 'up';
+        if (/down|bottom|_d$|_ny/.test(n)) return 'down';
+        if (/front|forward|_f$|_pz/.test(n)) return 'front';
+        if (/back|rear|_b$|_nz/.test(n)) return 'back';
+        return null;
+    };
+    const walk = async (id, rel, depth) => {
+        const kids = await gList(`'${q(id)}' in parents and trashed = false`, 1000);
+        const imgs = kids.filter(isImg), dirs = kids.filter(k => k.mimeType === FOLDER && !/^[._]/.test(k.title));
+        if (depth > 0 && new Set(imgs.map(f => faceOf(f.title)).filter(Boolean)).size === 6) {
+            // el nombre de la escena es la carpeta (si es "1", "2"… de una versión, la de arriba)
+            const segs = rel.split('/');
+            const name = [...segs].reverse().find(s => !/^\d+$/.test(s)) || segs.pop();
+            add(`R/${rel}/`, 'cubemap', imgs.map(f => ({ ...f, path: `${name}/${f.title}` })), name);
+        } else {
+            // si hay dos con el mismo nombre gana el más nuevo (ya vienen ordenados por fecha)
+            const seen = new Set();
+            for (const f of imgs) {
+                const key = `R/${rel ? rel + '/' : ''}${f.title}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                add(key, 'equirect', [f], f.title);
+            }
+        }
+        if (depth < 3) for (const d of dirs) await walk(d.id, rel ? `${rel}/${d.title}` : d.title, depth + 1);
+    };
+    if (meta.rendersId) await walk(meta.rendersId, '', 0);
+    if (meta.planosId) {
+        const seen = new Set();
+        for (const f of (await gList(`'${q(meta.planosId)}' in parents and trashed = false`, 500)).filter(isImg)) {
+            if (seen.has(f.title)) continue;
+            seen.add(f.title);
+            add(`P/${f.title}`, 'plano', [f], f.title);
+        }
+    }
+    return units;
+}
+
+// Baja archivos de Drive como File (con webkitRelativePath para reconocer las caras)
+export async function downloadDriveFiles(list, onProgress = () => {}) {
+    const out = new Array(list.length);
+    let i = 0, done = 0;
+    const worker = async () => {
+        while (i < list.length) {
+            const k = i++;
+            const f = list[k];
+            const blob = await greq(`${GAPI}/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`, { as: 'blob' });
+            const file = new File([blob], f.title, { type: f.mimeType || blob.type || 'image/jpeg', lastModified: Date.parse(f.modifiedTime) || Date.now() });
+            if (f.path) Object.defineProperty(file, 'webkitRelativePath', { value: f.path });
+            file.driveId = f.id;
+            file.driveParent = f.parentId || null;
+            out[k] = file;
+            onProgress(++done, list.length);
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return out;
+}
+
+// Sube un render de la compu a Renders (o a una subcarpeta para las 6 caras)
+export async function uploadRender(file, parentId) {
+    return gUpload({ name: file.name, parents: [parentId], blob: file, mime: file.type || mimeOf(file.name) });
+}
+// Copia a Renders una imagen que estaba en otra carpeta de Drive
+export async function copyIntoFolder(fileId, parentId, name) {
+    return greq(`${GAPI}/${encodeURIComponent(fileId)}/copy?fields=id,modifiedTime&supportsAllDrives=true`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parents: [parentId], name }) });
+}
+export async function createFolder(name, parentId) { return gFolder(name, [parentId]); }
+export async function fileInfo(id) { return greq(`${GAPI}/${encodeURIComponent(id)}?fields=id,modifiedTime,parents`); }
+
 // Sube lo que cambió y el JSON. Si alguien guardó desde otro lado, avisa en vez de pisarlo.
 export async function saveToDrive(data, blobs, meta, { force = false, onProgress = () => {} } = {}) {
-    if (!meta.folderId) {
-        const parent = meta.parentId ||
-            ((await byProp('mjv360', 'root'))[0] || await gFolder('MJV 360 Studio - Proyectos guardados', undefined, { mjv360: 'root' })).id;
-        meta.folderId = (await gFolder(data.name || 'Proyecto', [parent], { mjv360: 'project' })).id;
-        meta.assets = {};
-    }
+    if (!meta.folderId) throw { code: 'not_linked' };
+    await ensureProjectStructure(meta);
     meta.assets = meta.assets || {};
     if (meta.jsonId && !force) {
         try {
@@ -231,8 +327,8 @@ export async function saveToDrive(data, blobs, meta, { force = false, onProgress
     for (const p of todo) {
         onProgress(`Subiendo a Drive ${++n}/${todo.length}…`);
         let r;
-        try { r = await gUpload({ id: meta.assets[p], name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.folderId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
-        catch (e) { if (e.code !== 'not_found') throw e; r = await gUpload({ name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.folderId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
+        try { r = await gUpload({ id: meta.assets[p], name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.dataId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
+        catch (e) { if (e.code !== 'not_found') throw e; r = await gUpload({ name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.dataId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
         meta.assets[p] = r.id;
         uploaded.set(p, blobs[p]);
     }
@@ -248,6 +344,15 @@ export async function saveToDrive(data, blobs, meta, { force = false, onProgress
     meta.jsonId = r.id;
     meta.modified = r.modifiedTime;
     return meta;
+}
+
+// Mueve la carpeta del proyecto a otra carpeta de Drive
+export async function moveDriveFolder(folderId, newParent) {
+    const f = await greq(`${GAPI}/${encodeURIComponent(folderId)}?fields=parents,trashed`);
+    if (f.trashed) throw { code: 'not_found' };
+    const old = (f.parents || []).filter(p => p !== newParent).join(',');
+    await greq(`${GAPI}/${encodeURIComponent(folderId)}?addParents=${encodeURIComponent(newParent)}${old ? '&removeParents=' + encodeURIComponent(old) : ''}&fields=id`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
 }
 
 export async function listDriveProjects() {

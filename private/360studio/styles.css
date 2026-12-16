@@ -3313,3 +3313,46 @@ body.gdrive #fileMenu .drive-item { display: flex; }
 /* v1.5.6: ventana de Google Drive por encima de todo */
 .picker-dialog-bg { z-index: 2000000 !important; }
 .picker-dialog { z-index: 2000001 !important; }
+
+/* ---------- v1.6.0: PROYECTO EN DRIVE ---------- */
+#driveLinkBtn {
+    display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 4px 10px 4px 8px; border: 0; border-radius: 12px; cursor: pointer;
+    background: linear-gradient(135deg, rgba(200,0,0,0.95), rgba(130,0,0,0.9)); color: #fff; font: 600 12px/1.2 'Segoe UI', system-ui, sans-serif;
+    box-shadow: 0 3px 10px rgba(0,0,0,.3); pointer-events: auto;
+}
+#driveLinkBtn:hover { filter: brightness(1.12); }
+#driveLinkBtn svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+#driveStatus { cursor: default; }
+
+/* puntito de "hay cambios en Drive" en el botón de la lista de escenas */
+#sceneListToggle { position: relative; }
+#sceneListToggle.has-update::after {
+    content: ''; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 0 2px #c00000, 0 0 6px rgba(255,255,255,.8); animation: updDot 1.6s ease-in-out infinite;
+}
+@keyframes updDot { 50% { transform: scale(1.25); } }
+
+/* botón Actualizar escenas: aparece con la lista abierta, a la izquierda de Añadir escenas */
+#driveUpdateBtn {
+    position: fixed; right: 80px; bottom: 98px; width: 48px; height: 48px; border-radius: 12px; cursor: pointer; z-index: 1000;
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.90)); box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    opacity: 0; visibility: hidden; transform: translateX(14px) scale(.9); transition: opacity .2s, visibility .2s, transform .25s cubic-bezier(.2,.8,.3,1.2);
+}
+#driveUpdateBtn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#driveUpdateBtn::after { content: ''; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+#addScenesBtn.enabled ~ #driveUpdateBtn.available { opacity: 1; visibility: visible; transform: none; }
+#driveUpdateBtn:hover { transform: scale(1.08) !important; }
+@media (max-width: 600px) { #driveUpdateBtn { right: 70px; bottom: 118px; } }
+body.presentation #driveUpdateBtn, body.readonly #driveUpdateBtn { display: none !important; }
+
+/* elegir de dónde: dos botones grandes */
+.add-choose { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.add-opt {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 118px; padding: 12px;
+    border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.07); color: #fff; cursor: pointer;
+    font: 600 13.5px/1.25 'Segoe UI', system-ui, sans-serif; transition: background .15s, transform .1s, border-color .15s;
+}
+.add-opt:hover { background: linear-gradient(135deg, rgba(200,0,0,0.9), rgba(130,0,0,0.85)); border-color: rgba(255,120,120,.6); }
+.add-opt:active { transform: scale(.97); }
+.add-opt svg { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

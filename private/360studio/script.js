@@ -125,7 +125,7 @@ const store = {
 };
 
 // Diálogo dentro de la página (en el link online el navegador bloquea prompt()/confirm())
-function uiAsk({ title, text = '', input = null, okLabel = 'Aceptar', danger = false }) {
+function uiAsk({ title, text = '', input = null, okLabel = 'Aceptar', cancelLabel = null, danger = false }) {
     return new Promise(resolve => {
         const wrap = document.createElement('div');
         wrap.className = 'pm-modal open ui-ask';
@@ -146,9 +146,11 @@ function uiAsk({ title, text = '', input = null, okLabel = 'Aceptar', danger = f
         if (danger) ok.style.background = 'linear-gradient(135deg,#b00000,#700000)';
         const inp = wrap.querySelector('#uiAskInput');
         if (inp) inp.value = input;
+        if (cancelLabel) wrap.querySelector('.ui-cancel').textContent = cancelLabel;
         const close = (v) => { wrap.remove(); window.enableCameraDrag?.(); resolve(v); };
         ok.addEventListener('click', () => close(inp ? inp.value : true));
-        wrap.querySelector('.ui-cancel').addEventListener('click', () => close(inp ? null : false));
+        // con un segundo botón propio, la ✕ cierra sin elegir y el segundo botón devuelve 'alt'
+        wrap.querySelector('.ui-cancel').addEventListener('click', () => close(inp ? null : cancelLabel ? 'alt' : false));
         wrap.querySelector('.pm-modal-close').addEventListener('click', () => close(inp ? null : false));
         wrap.addEventListener('keydown', (e) => {
             e.stopPropagation();
@@ -423,14 +425,18 @@ async function runDriveSync(force = false) {
         await Drive.saveToDrive(data, projectBlobs(data), meta, { force, onProgress: t => setDriveStatus('pending', t) });
         if (projectData === project) { localPending = true; scheduleLocalSave(); }   // guardar los ids de Drive (sin volver a subir)
         setDriveStatus('saved', 'Drive ✓');
+        renderDriveChangesUi();
     } catch (e) {
         console.warn(e);
         if (projectData === project) driveDirty = true;
         if (e?.code === 'google_signin') setDriveStatus('connect', 'Drive: tocá para conectar');
         else if (e?.code === 'drive_conflict') {
             setDriveStatus('error', 'Drive: cambiado desde otro lado');
-            const ok = await uiAsk({ title: 'Cambios en Drive', text: 'Este proyecto se guardó en Drive desde otra compu o por otra persona después de que lo abriste. ¿Guardar tu versión encima? (Si no, abrilo de nuevo desde Archivo → Abrir desde Google Drive.)', okLabel: 'Guardar mi versión', danger: true });
-            if (ok) { driveBusy = false; return runDriveSync(true); }
+            const ok = await uiAsk({ title: 'Hay una versión más nueva en Drive',
+                text: 'Este proyecto se guardó en Drive desde otra compu, otra pestaña o por otra persona después de que lo abriste acá. ¿Con cuál te quedás?',
+                okLabel: 'Usar la mía (pisa la de Drive)', cancelLabel: 'Traer la de Drive', danger: true });
+            if (ok === true) { driveBusy = false; return runDriveSync(true); }
+            if (ok === 'alt' && meta.jsonId) { driveBusy = false; await openDriveProject(meta.jsonId, project.name); return; }
         } else setDriveStatus('error', 'Drive: no se pudo guardar');
     } finally { driveBusy = false; }
     if (driveDirty && projectData === project) scheduleDriveSync(5000);
@@ -440,101 +446,339 @@ async function driveSignInIfNeeded() {
     try { await Drive.googleSignIn(); return true; }
     catch (e) { showMessage(Drive.driveErrorText(e), 5000); return false; }
 }
-async function saveProjectToDrive() {
-    if (!projectData.scenes.length) { showMessage('El proyecto no tiene escenas', 2500); return; }
-    if (!await driveSignInIfNeeded()) return;
-    const cur = projectData.drive || {};
-    let where = cur.parentName || 'tu Drive';
-    // la primera vez elegís en qué carpeta de Drive se guarda
-    if (!cur.folderId) {
-        let folder;
-        try { folder = await Drive.pickDriveFolder('Elegí dónde guardar el proyecto'); }
-        catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
-        if (!folder) return;
-        projectData.drive = { ...cur, parentId: folder.id, parentName: folder.title };
-        where = folder.title;
-    }
-    projectData.drive = { ...(projectData.drive || {}), autosync: true };
-    driveDirty = true;
-    showMessage(`Guardando en Drive → ${where} / ${projectData.name || 'Proyecto'}…`, 4000);
-    await runDriveSync();
-    if (document.getElementById('driveStatus')?.dataset.state === 'saved') showMessage('Guardado en Drive ✓ · desde ahora se guarda solo', 4000);
-}
-// Cargar escenas desde una carpeta de Drive: se elige la carpeta y se importa igual que desde la compu
-async function loadScenesFromDrive() {
-    if (readOnly) return;
-    let folder;
-    try { folder = await Drive.pickDriveFolder('Elegí la carpeta con las escenas'); }
-    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
-    if (!folder) return;
-    openAddScenesModal();
-    setAddScenesMode('project');
-    const progressEl = document.getElementById('asScenesProgress');
-    const fillEl = document.getElementById('asScenesProgressFill');
-    const statusEl = document.getElementById('asScenesStatus');
-    progressEl.style.display = '';
-    try {
-        const files = await Drive.loadDriveFolderImages(folder, (p, msg) => { fillEl.style.width = `${Math.round(p * 100)}%`; statusEl.textContent = msg; });
-        progressEl.style.display = 'none';
-        // carpetas con las 6 caras (como las del Studio): se añaden solas
-        await processProjectFolder(files);
-        if (!detectedScenes.length) {
-            // imágenes 360° sueltas: se muestran para revisar y tocar Añadir
-            setAddScenesMode('equirect');
-            await processImageFiles(files, 'asEquirectPreview');
-        }
-    } catch (e) {
-        console.error(e);
-        progressEl.style.display = 'none';
-        showMessage(Drive.driveErrorText(e), 5000);
-    }
+// ==========================================
+// v1.6.0: PROYECTO VINCULADO A UNA CARPETA DE DRIVE
+// ==========================================
+// "<Proyecto> - 360studio" / proyecto.mjv360.json · Renders/ · Planos/ · _studio/
+const driveLinked = () => !!(Drive.canSaveToDrive?.() && projectData?.drive?.folderId);
+const projectBaseName = (t) => String(t || '').replace(/\s*-\s*360\s*studio\s*$/i, '').trim();
+let driveChanges = null;          // { added: [], changed: [], removed: [] } contra lo último que se cargó
+let sourcesBusy = false, sourcesTimer = null;
+
+function setDriveLinkUi() {
+    const linked = driveLinked();
+    document.body.classList.toggle('drive-linked', linked);
+    const btn = document.getElementById('driveLinkBtn');
+    if (btn) btn.style.display = Drive.canSaveToDrive?.() && !linked && !readOnly ? '' : 'none';
+    if (!linked) { driveChanges = null; renderDriveChangesUi(); }
 }
 
-async function openProjectFromDrive() {
+// Crear: elegís dónde y con qué nombre; el proyecto que está abierto pasa a vivir ahí
+async function newDriveProject() {
+    if (readOnly || !await driveSignInIfNeeded()) return;
+    let where;
+    try { where = await Drive.pickDriveFolder('¿Dónde creamos la carpeta del proyecto?'); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!where) return;
+    const generic = /^(proyecto nuevo|mjv studio|proyecto sin nombre|sin nombre)?$/i.test((projectData.name || '').trim());
+    const name = await uiAsk({ title: 'Nombre del proyecto', text: `Se crea "<nombre> - 360studio" dentro de "${where.title}", con las carpetas Renders y Planos.`,
+        input: generic ? '' : projectData.name, okLabel: 'Crear' });
+    if (!name || !name.trim()) return;
+    showMessage('Creando la carpeta en Drive…', 0);
+    try {
+        const meta = await Drive.createProjectFolder(where.id, name.trim());
+        projectData.name = name.trim();
+        projectNameEl.textContent = projectData.name;
+        projectData.drive = { ...meta, autosync: true };
+        setDriveLinkUi();
+        driveDirty = true;
+        saveToLocalStorage();
+        await runDriveSync(true);
+        showMessage(`Listo: "${meta.folderName}" en tu Drive ✓ · subí los renders a la carpeta Renders`, 5000);
+        checkDriveSources(true);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+
+// Abrir: elegís la carpeta del proyecto. Si no tiene proyecto del Studio, se usa como carpeta nueva
+async function openDriveFolderProject() {
     if (!await driveSignInIfNeeded()) return;
-    let items;
-    try { items = await Drive.listDriveProjects(); } catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    let folder;
+    try { folder = await Drive.pickDriveFolder('Elegí la carpeta del proyecto ("… - 360studio")'); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!folder) return;
+    try {
+        const info = await Drive.inspectFolder(folder.id);
+        if (info.jsonId) {
+            await openDriveProject(info.jsonId, projectBaseName(folder.title));
+            if (projectData.drive) {
+                projectData.drive.folderId = projectData.drive.folderId || folder.id;
+                projectData.drive.folderName = folder.title;
+            }
+            setDriveLinkUi();
+            checkDriveSources(true);
+            return;
+        }
+        if (readOnly) { showMessage('Esa carpeta no tiene un proyecto del Studio', 4000); return; }
+        const ok = await uiAsk({ title: 'Carpeta sin proyecto', text: `"${folder.title}" todavía no tiene un proyecto del Studio. ¿Usarla como carpeta del proyecto? Adentro se crean Renders y Planos (si ya las tiene, se usan esas) y se cargan los renders que haya.`, okLabel: 'Usar esta carpeta' });
+        if (ok !== true) return;
+        await flushLocalSave();
+        startEmptyLocalProject(projectBaseName(folder.title) || 'Proyecto');
+        const meta = await Drive.ensureProjectStructure({ folderId: folder.id, folderName: folder.title, assets: {}, sources: {} });
+        projectData.drive = { ...meta, autosync: true };
+        setDriveLinkUi();
+        driveDirty = true;
+        saveToLocalStorage();
+        await checkDriveSources(true);
+        if (driveChanges && (driveChanges.added.length || driveChanges.changed.length)) await applyDriveChanges();
+        else runDriveSync(true);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+
+// Archivo → Guardar en Drive: sin vincular crea la carpeta; ya vinculado la mueve a donde elijas
+async function saveProjectToDrive() {
+    if (!driveLinked()) return newDriveProject();
+    if (!await driveSignInIfNeeded()) return;
+    let where;
+    try { where = await Drive.pickDriveFolder(`¿A qué carpeta movemos "${projectData.drive.folderName || projectData.name}"?`); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!where) return;
+    try {
+        await Drive.moveDriveFolder(projectData.drive.folderId, where.id);
+        driveDirty = true;
+        await runDriveSync();
+        showMessage(`Proyecto movido a "${where.title}" ✓`, 3500);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+
+// ---------- Cambios en Renders / Planos ----------
+async function checkDriveSources(force = false) {
+    if (!driveLinked() || readOnly) return;
+    if (sourcesBusy || addingScenes) { if (force) setTimeout(() => checkDriveSources(true), 1500); return; }
+    if (!Drive.googleSignedIn()) return;
+    if (!force && document.hidden) return;
+    sourcesBusy = true;
+    try {
+        const meta = projectData.drive;
+        await Drive.ensureProjectStructure(meta);
+        const units = await Drive.scanSources(meta);
+        const known = meta.sources || {};
+        const added = [], changed = [], removed = [];
+        for (const u of Object.values(units)) {
+            const k = known[u.key];
+            if (!k) added.push(u);
+            else if (k.ids !== u.ids || k.mod !== u.mod) changed.push({ ...u, sceneId: k.sceneId, level: k.level });
+        }
+        for (const [key, k] of Object.entries(known)) if (!units[key]) removed.push({ key, ...k });
+        driveChanges = (added.length || changed.length || removed.length) ? { added, changed, removed } : null;
+    } catch (e) { console.warn('Drive: no se pudo revisar Renders', e); }
+    finally { sourcesBusy = false; }
+    renderDriveChangesUi();
+}
+function renderDriveChangesUi() {
+    const c = driveChanges;
+    const n = c ? c.added.length + c.changed.length + c.removed.length : 0;
+    document.getElementById('sceneListToggle')?.classList.toggle('has-update', n > 0);
+    const b = document.getElementById('driveUpdateBtn');
+    if (b) {
+        b.classList.toggle('available', n > 0);
+        const parts = [];
+        if (c?.added.length) parts.push(`${c.added.length} nuevo${c.added.length > 1 ? 's' : ''}`);
+        if (c?.changed.length) parts.push(`${c.changed.length} cambiado${c.changed.length > 1 ? 's' : ''}`);
+        if (c?.removed.length) parts.push(`${c.removed.length} borrado${c.removed.length > 1 ? 's' : ''}`);
+        b.dataset.tip = n ? `Actualizar escenas desde Drive (${parts.join(', ')})` : 'Actualizar escenas desde Drive';
+    }
+    const st = document.getElementById('driveStatus');
+    if (st && st.dataset.state === 'saved') st.textContent = n ? `Drive ✓ · ${n} cambio${n > 1 ? 's' : ''} en Renders` : 'Drive ✓';
+}
+function scheduleSourcesCheck() {
+    clearInterval(sourcesTimer);
+    sourcesTimer = setInterval(() => checkDriveSources(), 45000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDriveSources(); });
+}
+
+// Aplica lo que cambió en Drive: nuevos → escenas nuevas · cambiados → nueva imagen · borrados → pregunta
+async function applyDriveChanges() {
+    if (!driveChanges || readOnly || addingScenes) return;
+    const meta = projectData.drive;
+    meta.sources = meta.sources || {};
+    const { added, changed, removed } = driveChanges;
+    const renders = [...added, ...changed].filter(u => u.kind !== 'plano');
+    const planos = [...added, ...changed].filter(u => u.kind === 'plano');
+    sourcesBusy = true;
+    try {
+        // 1) renders
+        if (renders.length) {
+            const list = renders.flatMap(u => u.files.map(f => ({ ...f, unit: u.key })));
+            showMessage('Bajando renders de Drive…', 0);
+            const files = await Drive.downloadDriveFiles(list, (d, t) => showMessage(`Bajando renders de Drive ${d}/${t}…`, 0));
+            const byUnit = {};
+            files.forEach((f, i) => { (byUnit[list[i].unit] = byUnit[list[i].unit] || []).push(f); });
+            detectedScenes = [];
+            const taken = new Set();
+            for (const u of renders) {
+                const fl = byUnit[u.key] || [];
+                const name = u.kind === 'cubemap' ? u.name.replace(/_/g, ' ') : cleanSceneName(u.name);
+                let existing = (u.sceneId && projectData.scenes.find(s => s.id === u.sceneId)) ||
+                    projectData.scenes.find(s => sceneKey(s.name || '') === sceneKey(name));
+                if (existing && taken.has(existing.id)) existing = null;
+                if (existing) taken.add(existing.id);
+                const base = { id: existing ? existing.id : name, name: existing ? existing.name : name, updatesExisting: !!existing, sourceUnit: u };
+                if (u.kind === 'cubemap') detectedScenes.push({ ...base, faces: parseCubemapFolder(fl), faceCount: 6, type: 'cubemap' });
+                else detectedScenes.push({ ...base, equirectFile: fl[0], faceCount: 1, type: 'equirect', yaw: 0, fovDeg: 0 });
+            }
+            showMessage('');
+            addScenesMode = 'equirect';
+            const done = await confirmAddScenes();
+            for (const sc of done || []) {
+                const u = sc.sourceUnit;
+                if (u && sc.finalId) meta.sources[u.key] = { ids: u.ids, mod: u.mod, sceneId: sc.finalId, kind: u.kind };
+            }
+        }
+        // 2) planos
+        for (const u of planos) {
+            const [file] = await Drive.downloadDriveFiles(u.files);
+            const lvl = u.level ? (projectData.levels || []).findIndex(l => l.toLowerCase() === u.level.toLowerCase()) : -1;
+            let final;
+            if (lvl >= 0) final = await replaceLevelFile(file, lvl);
+            else { await addLevelFiles([file]); loadLevelAspects(); final = file.name.replace(/\s+/g, '_'); }
+            if (final) meta.sources[u.key] = { ids: u.ids, mod: u.mod, level: final, kind: 'plano' };
+        }
+        // 3) borrados en Drive
+        const gone = removed.filter(r => r.kind !== 'plano' && r.sceneId && projectData.scenes.some(s => s.id === r.sceneId));
+        removed.forEach(r => delete meta.sources[r.key]);
+        if (gone.length) {
+            const names = gone.map(r => projectData.scenes.find(s => s.id === r.sceneId).name).join(', ');
+            const ok = await uiAsk({ title: 'Renders borrados en Drive', text: `Ya no están en Renders: ${names}. ¿Quitar ${gone.length > 1 ? 'esas escenas' : 'esa escena'} del recorrido?`,
+                okLabel: 'Quitar', cancelLabel: 'Dejar', danger: true });
+            if (ok === true) {
+                const idxs = gone.map(r => projectData.scenes.findIndex(s => s.id === r.sceneId)).filter(i => i >= 0).sort((a, b) => b - a);
+                for (const i of idxs) deleteScene(i);
+            }
+        }
+        driveChanges = null;
+        saveToLocalStorage();
+        populateSceneList();
+        loadLevelAspects?.();
+        showMessage('Escenas actualizadas desde Drive ✓', 3000);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+    finally { sourcesBusy = false; }
+    renderDriveChangesUi();
+    setTimeout(() => checkDriveSources(true), 1500);
+}
+
+// Copia en Renders lo que se añadió desde la compu (o desde otra carpeta de Drive)
+let pendingSourceUpload = false;
+async function uploadSourcesFor(scenes) {
+    if (!driveLinked() || !scenes?.length || !Drive.googleSignedIn()) return;
+    const meta = projectData.drive;
+    sourcesBusy = true;
+    try {
+        await Drive.ensureProjectStructure(meta);
+        meta.sources = meta.sources || {};
+        let n = 0;
+        const put = async (file, parent) => {
+            if (file.driveId && file.driveParent === parent) { const i = await Drive.fileInfo(file.driveId); return { id: i.id, modifiedTime: i.modifiedTime }; }
+            if (file.driveId) return Drive.copyIntoFolder(file.driveId, parent, file.name);
+            return Drive.uploadRender(file, parent);
+        };
+        for (const sc of scenes) {
+            setDriveStatus('pending', `Copiando a Renders ${++n}/${scenes.length}…`);
+            if (sc.type === 'cubemap') {
+                const folder = await Drive.createFolder(sc.name, meta.rendersId);
+                const rs = [];
+                for (const f of Object.values(sc.faces)) rs.push(await put(f, folder.id));
+                meta.sources[`R/${sc.name}/`] = { ids: rs.map(r => r.id).sort().join(','), mod: rs.map(r => r.modifiedTime).sort().pop(), sceneId: sc.finalId, kind: 'cubemap' };
+            } else {
+                const r = await put(sc.equirectFile, meta.rendersId);
+                // si ya había una fuente para esa escena con otro nombre, se reemplaza
+                for (const [k, v] of Object.entries(meta.sources)) if (v.sceneId === sc.finalId && k !== `R/${sc.equirectFile.name}`) delete meta.sources[k];
+                meta.sources[`R/${sc.equirectFile.name}`] = { ids: r.id, mod: r.modifiedTime, sceneId: sc.finalId, kind: 'equirect' };
+            }
+        }
+        setDriveStatus('saved', 'Drive ✓');
+        saveToLocalStorage();
+    } catch (e) { console.warn(e); showMessage('Las escenas se añadieron, pero no se pudieron copiar a Renders: ' + Drive.driveErrorText(e), 5000); }
+    finally { sourcesBusy = false; }
+    setTimeout(() => checkDriveSources(true), 1500);
+}
+
+// Botón "Vincular Drive" del inicio: crear la carpeta del proyecto o abrir una
+function openDriveLinkChooser() {
+    if (readOnly) return;
     const wrap = document.createElement('div');
     wrap.className = 'pm-modal open ui-ask';
-    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:520px">
-        <div class="pm-modal-header"><span>Abrir desde Google Drive</span><div class="pm-modal-close">&times;</div></div>
-        <div class="pm-modal-body"><ul class="dv-list"></ul><div class="pm-actions"><div class="pm-btn pm-btn--secondary dv-cancel">Cancelar</div></div></div></div>`;
-    const ul = wrap.querySelector('.dv-list');
-    if (!items.length) ul.innerHTML = '<li class="dv-empty">Todavía no hay proyectos guardados en Drive. Usá Archivo → Guardar en Google Drive.</li>';
+    wrap.id = 'driveLinkChooser';
+    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:440px">
+        <div class="pm-modal-header"><span>Trabajar en Google Drive</span><div class="pm-modal-close">&times;</div></div>
+        <div class="pm-modal-body">
+            <div class="add-choose">
+                <button type="button" class="add-opt" data-o="new"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg><span>Nuevo proyecto en Drive</span></button>
+                <button type="button" class="add-opt" data-o="open"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a1 1 0 0 0 1 1h14l3-9H7l-3 9"/></svg><span>Abrir proyecto de Drive</span></button>
+            </div>
+            <p class="pm-hint" style="margin:12px 0 0;text-align:center">Se crea "&lt;Proyecto&gt; - 360studio" con las carpetas Renders y Planos. Lo que subas ahí aparece para actualizar en el Studio.</p>
+        </div></div>`;
     const close = () => { wrap.remove(); window.enableCameraDrag?.(); };
-    items.forEach(it => {
-        const li = document.createElement('li');
-        const d = new Date(it.modifiedTime);
-        li.innerHTML = '<b></b><span></span>';
-        li.querySelector('b').textContent = it.name;
-        li.querySelector('span').textContent = `${it.scenes} escena${it.scenes === 1 ? '' : 's'} · ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${it.by ? ' · ' + it.by : ''}`;
-        li.addEventListener('click', async () => {
-            close();
-            await flushLocalSave();
-            try {
-                const { data, blobs } = await Drive.openFromDrive(it.id, t => showMessage(t, 0));
-                const same = localOn() ? (await Local.list()).find(p => p.driveJson === it.id) : null;
-                localPaused = true;
-                clearBlobs();
-                Object.assign(sceneImageBlobs, blobs);
-                localPid = same ? same.pid : null;
-                localStale = false;
-                data.drive.autosync = true;
-                applyProject(data, 0);
-                localPaused = false;
-                driveDirty = false;
-                localPending = true;
-                scheduleLocalSave();
-                setDriveStatus('saved', 'Drive ✓');
-                showMessage(`"${it.name}" abierto desde Drive ✓`, 3000);
-            } catch (e) { localPaused = false; console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
-        });
-        ul.appendChild(li);
-    });
     wrap.querySelector('.pm-modal-close').addEventListener('click', close);
-    wrap.querySelector('.dv-cancel').addEventListener('click', close);
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('[data-o="new"]').addEventListener('click', () => { close(); newDriveProject(); });
+    wrap.querySelector('[data-o="open"]').addEventListener('click', () => { close(); openDriveFolderProject(); });
     document.body.appendChild(wrap);
-    window.disableCameraDrag?.();
+}
+
+// Añadir escenas: dos caminos, este dispositivo o Drive
+function openAddChooser() {
+    if (readOnly) return;
+    if (!Drive.canSaveToDrive?.()) { document.getElementById('addFromDeviceInput')?.click(); return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'pm-modal open ui-ask';
+    wrap.id = 'addChooser';
+    wrap.innerHTML = `<div class="pm-modal-box" style="max-width:420px">
+        <div class="pm-modal-header"><span>Añadir escenas</span><div class="pm-modal-close">&times;</div></div>
+        <div class="pm-modal-body">
+            <div class="add-choose">
+                <button type="button" class="add-opt" data-o="device"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Buscar en este dispositivo</span></button>
+                <button type="button" class="add-opt" data-o="drive"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg><span>Buscar en Drive</span></button>
+            </div>
+            <p class="pm-hint" style="margin:12px 0 0;text-align:center">${driveLinked() ? 'Lo que añadas se copia también a la carpeta Renders del proyecto.' : 'Imágenes 360° o las 6 caras de una escena.'}</p>
+        </div></div>`;
+    const close = () => { wrap.remove(); window.enableCameraDrag?.(); };
+    wrap.querySelector('.pm-modal-close').addEventListener('click', close);
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('[data-o="device"]').addEventListener('click', () => { close(); document.getElementById('addFromDeviceInput')?.click(); });
+    wrap.querySelector('[data-o="drive"]').addEventListener('click', () => { close(); addFromDrive(); });
+    document.body.appendChild(wrap);
+}
+async function previewImagesToAdd(files) {
+    openAddScenesModal();
+    setAddScenesMode('equirect');
+    pendingSourceUpload = true;
+    await processImageFiles(files, 'asEquirectPreview');
+}
+async function addFromDrive() {
+    if (!await driveSignInIfNeeded()) return;
+    let docs;
+    try { docs = await Drive.pickDriveImages('Elegí las imágenes (360° o las 6 caras)', projectData.drive?.rendersId || 'root'); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!docs?.length) return;
+    try {
+        showMessage('Bajando de Drive…', 0);
+        const files = await Drive.downloadDriveFiles(docs, (d, t) => showMessage(`Bajando de Drive ${d}/${t}…`, 0));
+        showMessage('');
+        await previewImagesToAdd(files);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+
+// Abre un proyecto guardado en Drive (reemplaza al que está abierto, que queda en el navegador)
+async function openDriveProject(jsonId, name) {
+    await flushLocalSave();
+    try {
+        const { data, blobs } = await Drive.openFromDrive(jsonId, t => showMessage(t, 0));
+        const same = localOn() ? (await Local.list()).find(p => p.driveJson === jsonId) : null;
+        localPaused = true;
+        clearBlobs();
+        Object.assign(sceneImageBlobs, blobs);
+        localPid = same ? same.pid : null;
+        localStale = false;
+        data.drive.autosync = true;
+        applyProject(data, 0);
+        localPaused = false;
+        driveDirty = false;
+        localPending = true;
+        scheduleLocalSave();
+        setDriveStatus('saved', 'Drive ✓');
+        setDriveLinkUi();
+        showMessage(`"${data.name || name || 'Proyecto'}" abierto desde Drive ✓`, 3000);
+    } catch (e) { localPaused = false; console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
 }
 
 function normalizeProject(p) {
@@ -2085,6 +2329,7 @@ function openAddScenesModal() {
     document.getElementById('asScenesProgress').style.display = 'none';
 }
 function closeAddScenesModal() {
+    if (!addingScenes) pendingSourceUpload = false;
     document.getElementById('addScenesModal').classList.remove('open');
     detectedScenes = [];
 }
@@ -2305,9 +2550,9 @@ function planPoints(L) {
     return pts;
 }
 
-async function replaceLevelFile(file) {
+async function replaceLevelFile(file, levelIndex) {
     const s = projectData.scenes[currentSceneIndex];
-    const L = s ? (s.level ?? 0) : 0;
+    const L = Number.isInteger(levelIndex) ? levelIndex : (s ? (s.level ?? 0) : 0);
     const oldName = projectData.levels?.[L];
     if (!oldName || readOnly) return;
     showMessage('Ubicando los puntos en el plano nuevo...', 0);
@@ -2354,6 +2599,7 @@ async function replaceLevelFile(file) {
     updateBlueprintFromScene(projectData.scenes[currentSceneIndex]);
     preloadBlueprintImage().catch(() => {});
     showMessage(choice === 'fit' ? 'Plano actualizado: los puntos se reubicaron solos ✓' : 'Plano actualizado ✓', 3500);
+    return projectData.levels[L];
 }
 
 // Vista previa: el plano nuevo con los puntos donde van a quedar
@@ -2742,6 +2988,9 @@ async function confirmAddScenes() {
     if (readOnly) return;
     closeSceneUndo();
     addingScenes = true;
+    const copyToDrive = pendingSourceUpload;
+    pendingSourceUpload = false;
+    const doneList = [];
     const startCount = projectData.scenes.length;
     let added = 0, updated = 0;
 
@@ -2788,6 +3037,8 @@ async function confirmAddScenes() {
                 if (Cloud.isCloud()) statusEl.textContent = `Subiendo "${sc.name}" (${i + 1}/${toAdd.length}) · ${++fi}/6`;
                 await storeImage(`${base}${face}.${ext}`, file);
             }
+            sc.finalId = sceneId;
+            doneList.push(sc);
             if (existing) {
                 updated++;
                 continue;
@@ -2836,12 +3087,15 @@ async function confirmAddScenes() {
         const extra = levelsAdded ? ` · ${levelsAdded} plano${levelsAdded !== 1 ? 's' : ''}` : '';
         showMessage(`${doneTxt}${extra} ✓`, 3500);
     }, 500);
+    // lo que se añadió desde la compu o desde otra carpeta de Drive se copia a Renders
+    if (copyToDrive && doneList.length) uploadSourcesFor(doneList);
+    return doneList;
 }
 let addingScenes = false;
 
 function initAddScenesModal() {
     // Abrir desde botón en la lista
-    document.getElementById('addScenesBtn')?.addEventListener('click', openAddScenesModal);
+    document.getElementById('addScenesBtn')?.addEventListener('click', openAddChooser);
     document.getElementById('addScenesModalClose')?.addEventListener('click', closeAddScenesModal);
     document.getElementById('addScenesModalClose2')?.addEventListener('click', closeAddScenesModal);
     document.getElementById('addScenesModal')?.addEventListener('click', (e) => {
@@ -3688,6 +3942,7 @@ function parseDataJs(text) {
 function applyProject(data, sceneIdx = 0) {
     setTimeout(updateContactButton, 0);
     driveDirty = false;
+    setTimeout(() => { setDriveLinkUi(); driveChanges = null; renderDriveChangesUi(); checkDriveSources(true); }, 50);
     setTimeout(() => setDriveStatus(data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'saved' : 'connect') : '', data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'Drive ✓' : 'Drive: tocá para conectar') : ''), 0);
     projectData = normalizeProject(data);
     window.projectData = projectData;
@@ -4291,8 +4546,16 @@ async function init() {
     // Google Drive (solo en tu web, con el ID de Google configurado)
     if (Drive.canSaveToDrive?.()) document.body.classList.add('gdrive');
     document.getElementById('driveSaveBtn')?.addEventListener('click', saveProjectToDrive);
-    document.getElementById('driveOpenBtn')?.addEventListener('click', openProjectFromDrive);
-    document.getElementById('driveScenesBtn')?.addEventListener('click', loadScenesFromDrive);
+    document.getElementById('driveOpenBtn')?.addEventListener('click', openDriveFolderProject);
+    document.getElementById('driveLinkBtn')?.addEventListener('click', openDriveLinkChooser);
+    document.getElementById('driveUpdateBtn')?.addEventListener('click', applyDriveChanges);
+    document.getElementById('addFromDeviceInput')?.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (files.length) previewImagesToAdd(files).catch(err => { console.error(err); showMessage('No se pudieron leer las imágenes', 3000); });
+    });
+    setDriveLinkUi();
+    if (Drive.canSaveToDrive?.()) scheduleSourcesCheck();
     document.getElementById('driveStatus')?.addEventListener('click', async (e) => {
         if (e.currentTarget.dataset.state !== 'connect') return;
         if (await driveSignInIfNeeded()) { driveDirty = true; runDriveSync(); }
@@ -4353,7 +4616,7 @@ init();
 // v1.5.2: MENÚ ARCHIVO EN FILA Y NOMBRES DE LOS BOTONES
 // ==========================================
 // Nombre del botón: aparece suave justo encima del botón, en vez del cartel negro del navegador
-const TIP_SEL = '.bar-btn, .file-item, .view-btn, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
+const TIP_SEL = '.bar-btn, .file-item, .view-btn, #driveUpdateBtn, #addInfoBtn, #infoStyleBtn, #addCommentBtn, #addScenesBtn, #exitPresentationBtn';
 function initBarTips() {
     const tip = document.createElement('div');
     tip.id = 'barTip';
@@ -4403,4 +4666,4 @@ function initBarTips() {
 }
 
 // para pruebas automáticas
-window.__dbg = { get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };
+window.__dbg = { checkDrive: (f) => checkDriveSources(f), get driveChanges() { return driveChanges; }, get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };
