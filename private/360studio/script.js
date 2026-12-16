@@ -431,6 +431,7 @@ async function runDriveSync(force = false) {
         if (projectData === project) { localPending = true; scheduleLocalSave(); }   // guardar los ids de Drive (sin volver a subir)
         setDriveStatus('saved', 'Drive ✓');
         renderDriveChangesUi();
+        if (projectData === project) setTimeout(checkDriveLocation, 800);
     } catch (e) {
         console.warn(e);
         if (projectData === project) driveDirty = true;
@@ -468,11 +469,38 @@ function setDriveLinkUi() {
     if (!linked) { driveChanges = null; renderDriveChangesUi(); }
 }
 
+// Dónde guardar: Mi unidad › Proyectos 360 (baja sola a la PC) u otra carpeta que elijas
+async function chooseDriveLocation(title) {
+    const c = await uiAsk({ title, text: 'Recomendado: Mi unidad › Proyectos 360. Lo que está en Mi unidad se guarda en la nube, baja solo a tu PC (con Drive para escritorio en "Duplicar archivos") y se abre desde cualquier compu.',
+        okLabel: 'Mi unidad › Proyectos 360', cancelLabel: 'Elegir otra carpeta' });
+    if (c === true) { showMessage('Preparando Proyectos 360…', 0); const f = await Drive.proyectos360(); showMessage(''); return f; }
+    if (c === 'alt') return Drive.pickDriveFolder(title);
+    return null;
+}
+
+// Si el proyecto quedó en una carpeta respaldada desde una compu (no baja a otras PC), se ofrece moverlo una vez
+async function checkDriveLocation() {
+    const meta = projectData.drive;
+    if (!driveLinked() || readOnly || meta.locChecked || !Drive.googleSignedIn()) return;
+    meta.locChecked = 1;
+    try {
+        if (await Drive.inMyDrive(meta.folderId)) return;
+        const ok = await uiAsk({ title: 'Este proyecto no baja a tu PC', text: `"${meta.folderName || projectData.name}" está en una carpeta respaldada desde una compu: se guarda en la nube, pero no baja sola a tu PC ni a otras. ¿Moverlo a Mi unidad › Proyectos 360?`,
+            okLabel: 'Mover a Proyectos 360', cancelLabel: 'Dejarlo ahí' });
+        if (ok === true) {
+            const dest = await Drive.proyectos360();
+            await Drive.moveDriveFolder(meta.folderId, dest.id);
+            showMessage(`Proyecto movido a Mi unidad › Proyectos 360 ✓`, 4000);
+        }
+        saveToLocalStorage();
+    } catch (e) { console.warn('Drive: no se pudo revisar la ubicación', e); }
+}
+
 // Crear: elegís dónde y con qué nombre; el proyecto que está abierto pasa a vivir ahí
 async function newDriveProject() {
     if (readOnly || !await driveSignInIfNeeded()) return;
     let where;
-    try { where = await Drive.pickDriveFolder('¿Dónde creamos la carpeta del proyecto?'); }
+    try { where = await chooseDriveLocation('¿Dónde creamos la carpeta del proyecto?'); }
     catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
     if (!where) return;
     const generic = /^(proyecto nuevo|mjv studio|proyecto sin nombre|sin nombre)?$/i.test((projectData.name || '').trim());
@@ -482,6 +510,7 @@ async function newDriveProject() {
     showMessage('Creando la carpeta en Drive…', 0);
     try {
         const meta = await Drive.createProjectFolder(where.id, name.trim());
+        meta.locChecked = 1;
         projectData.name = name.trim();
         projectNameEl.textContent = projectData.name;
         projectData.drive = { ...meta, autosync: true };
@@ -534,11 +563,12 @@ async function saveProjectToDrive() {
     if (!driveLinked()) return newDriveProject();
     if (!await driveSignInIfNeeded()) return;
     let where;
-    try { where = await Drive.pickDriveFolder(`¿A qué carpeta movemos "${projectData.drive.folderName || projectData.name}"?`); }
+    try { where = await chooseDriveLocation(`¿A dónde movemos "${projectData.drive.folderName || projectData.name}"?`); }
     catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
     if (!where) return;
     try {
         await Drive.moveDriveFolder(projectData.drive.folderId, where.id);
+        projectData.drive.locChecked = 1;
         driveDirty = true;
         await runDriveSync();
         showMessage(`Proyecto movido a "${where.title}" ✓`, 3500);

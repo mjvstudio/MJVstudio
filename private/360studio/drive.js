@@ -201,7 +201,7 @@ const SUBS = [['rendersId', 'Renders', 'renders'], ['planosId', 'Planos', 'plano
 export async function createProjectFolder(parentId, name) {
     const title = `${String(name || 'Proyecto').trim()} - 360studio`;
     const main = await gFolder(title, [parentId], { mjv360: 'project' });
-    const meta = { folderId: main.id, folderName: title, assets: {}, sources: {} };
+    const meta = { folderId: main.id, folderName: title, assets: {}, sources: {}, tidy: 1 };
     await ensureProjectStructure(meta);
     return meta;
 }
@@ -217,6 +217,53 @@ export async function ensureProjectStructure(meta) {
     meta.sources = meta.sources || {};
     return meta;
 }
+// Ordena un proyecto guardado con versiones anteriores (una sola vez):
+//  · la carpeta que creó el Studio pasa a llamarse "<nombre> - 360studio"
+//  · las imágenes sueltas que guardaba el Studio pasan a _studio
+export async function tidyProject(meta) {
+    if (meta.tidy >= 1 || !meta.folderId) return false;
+    await ensureProjectStructure(meta);
+    const f = await greq(`${GAPI}/${encodeURIComponent(meta.folderId)}?fields=name,appProperties`);
+    if (f.appProperties?.mjv360 === 'project' && !/-\s*360\s*studio\s*$/i.test(f.name || '')) {
+        const name = `${String(f.name).trim()} - 360studio`;
+        await greq(`${GAPI}/${encodeURIComponent(meta.folderId)}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+        meta.folderName = name;
+    } else meta.folderName = meta.folderName || f.name;
+    const loose = await gList(`'${q(meta.folderId)}' in parents and appProperties has { key='mjv360' and value='asset' } and trashed = false`, 2000);
+    let i = 0;
+    const worker = async () => {
+        while (i < loose.length) {
+            const it = loose[i++];
+            await greq(`${GAPI}/${encodeURIComponent(it.id)}?addParents=${encodeURIComponent(meta.dataId)}&removeParents=${encodeURIComponent(meta.folderId)}&fields=id`,
+                { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    meta.tidy = 1;
+    return true;
+}
+
+// ¿La carpeta está dentro de Mi unidad? (lo de Mi unidad baja solo a la PC con Drive para escritorio;
+// las carpetas respaldadas desde una compu no)
+let rootId = null;
+export async function inMyDrive(folderId) {
+    if (!rootId) rootId = (await greq(`${GAPI}/root?fields=id`)).id;
+    let id = folderId;
+    for (let i = 0; i < 25 && id; i++) {
+        if (id === rootId) return true;
+        const f = await greq(`${GAPI}/${encodeURIComponent(id)}?fields=parents`);
+        id = f.parents?.[0];
+    }
+    return false;
+}
+// Mi unidad › "Proyectos 360" (la crea si no está)
+export async function proyectos360() {
+    const found = await gList(`'root' in parents and name = 'Proyectos 360' and mimeType = '${FOLDER}' and trashed = false`, 5);
+    if (found[0]) return { id: found[0].id, title: 'Proyectos 360' };
+    const f = await gFolder('Proyectos 360', ['root'], { mjv360: 'home' });
+    return { id: f.id, title: 'Proyectos 360' };
+}
+
 // Mira una carpeta elegida: si tiene un proyecto del Studio devuelve su JSON
 export async function inspectFolder(folderId) {
     const kids = await gList(`'${q(folderId)}' in parents and trashed = false`, 500);
@@ -314,6 +361,7 @@ export async function fileInfo(id) { return greq(`${GAPI}/${encodeURIComponent(i
 export async function saveToDrive(data, blobs, meta, { force = false, onProgress = () => {} } = {}) {
     if (!meta.folderId) throw { code: 'not_linked' };
     await ensureProjectStructure(meta);
+    try { await tidyProject(meta); } catch (e) { console.warn('Drive: no se pudo ordenar la carpeta', e); }
     meta.assets = meta.assets || {};
     if (meta.jsonId && !force) {
         try {
