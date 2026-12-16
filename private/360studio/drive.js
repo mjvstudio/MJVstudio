@@ -9,7 +9,8 @@ const FOLDER = 'application/vnd.google-apps.folder';
 let mode = null;          // 'google' cuando está configurado
 let gToken = null, gTokenExp = 0, gClient = null;
 // readonly: ver tus carpetas para cargar escenas · file: guardar los proyectos (solo toca lo que crea el Studio)
-const SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+// drive: ver y guardar en las carpetas del proyecto, también las que te compartieron (trabajo en equipo)
+const SCOPE = 'https://www.googleapis.com/auth/drive';
 
 const gcfg = () => window.MJV_GOOGLE || {};
 export const googleConfigured = () => !!(gcfg().clientId && /apps\.googleusercontent\.com$/.test(gcfg().clientId));
@@ -169,8 +170,8 @@ async function greq(url, { method = 'GET', headers = {}, body = null, as = 'json
     const r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + gToken, ...headers } });
     if (r.status === 401) { gToken = null; throw { code: 'google_signin' }; }
     if (r.status === 404) throw { code: 'not_found' };
-    if (r.status === 403) throw { code: 'google_forbidden' };
-    if (!r.ok) throw { code: 'server_unavailable' };
+    if (r.status === 403) { let m = ''; try { m = (await r.json())?.error?.message || ''; } catch (e) {} throw { code: 'google_forbidden', detail: m }; }
+    if (!r.ok) { let m = ''; try { m = (await r.json())?.error?.message || ''; } catch (e) {} throw { code: 'server_unavailable', detail: `${r.status} ${m}` }; }
     if (as === 'none' || r.status === 204) return null;
     return as === 'blob' ? r.blob() : r.json();
 }

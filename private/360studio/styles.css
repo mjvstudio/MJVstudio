@@ -3322,7 +3322,12 @@ body.gdrive #fileMenu .drive-item { display: flex; }
 }
 #driveLinkBtn:hover { filter: brightness(1.12); }
 #driveLinkBtn svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
-#driveStatus { cursor: default; }
+#driveStatus { cursor: default; pointer-events: auto; }
+#driveStatus[data-state="connect"], #driveStatus[data-state="error"] {
+    cursor: pointer; text-decoration: none; color: #fff !important; background: linear-gradient(135deg, rgba(200,0,0,0.95), rgba(130,0,0,0.9)) !important;
+    box-shadow: 0 3px 10px rgba(0,0,0,.3); animation: drvPulse 2s ease-in-out infinite;
+}
+@keyframes drvPulse { 50% { box-shadow: 0 0 0 4px rgba(255,80,80,.25), 0 3px 10px rgba(0,0,0,.3); } }
 
 /* puntito de "hay cambios en Drive" en el botón de la lista de escenas */
 #sceneListToggle { position: relative; }

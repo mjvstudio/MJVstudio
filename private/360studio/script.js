@@ -400,12 +400,17 @@ function projectBlobs(data) {
 // GUARDADO EN GOOGLE DRIVE (además del navegador)
 // ==========================================
 let driveDirty = false, driveTimer = null, driveBusy = false;
+let driveLastError = '';
 function setDriveStatus(state, text) {
     const el = document.getElementById('driveStatus');
     if (!el) return;
+    const was = el.dataset.state;
     el.dataset.state = state || '';
     el.textContent = text || '';
-    el.title = state === 'connect' ? 'Tocá para entrar con Google y seguir guardando en Drive' : '';
+    el.title = state === 'connect' ? 'Tocá para entrar con Google y seguir guardando en Drive'
+        : state === 'error' ? `${driveLastError ? driveLastError + ' · ' : ''}Tocá para reintentar` : '';
+    // la sesión de Google dura una hora y no se guarda al recargar: se avisa una vez
+    if (state === 'connect' && was !== 'connect') showMessage('Para seguir guardando en Drive, tocá "Drive: tocá para conectar" (arriba a la izquierda)', 6000);
 }
 function scheduleDriveSync(delay = 3000) {
     if (!Drive.canSaveToDrive?.() || !projectData?.drive?.autosync || !driveDirty) return;
@@ -4557,8 +4562,10 @@ async function init() {
     setDriveLinkUi();
     if (Drive.canSaveToDrive?.()) scheduleSourcesCheck();
     document.getElementById('driveStatus')?.addEventListener('click', async (e) => {
-        if (e.currentTarget.dataset.state !== 'connect') return;
-        if (await driveSignInIfNeeded()) { driveDirty = true; runDriveSync(); }
+        const st = e.currentTarget.dataset.state;
+        if (st !== 'connect' && st !== 'error') return;
+        if (st === 'error' && driveLastError) showMessage(driveLastError, 5000);
+        if (await driveSignInIfNeeded()) { driveDirty = true; runDriveSync(true); checkDriveSources(true); }
     });
     // Menú Archivo
     const fileBtn = document.getElementById('fileBtn'), fileMenu = document.getElementById('fileMenu');

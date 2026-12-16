@@ -113,7 +113,13 @@
             btn.disabled = true;
             btn.textContent = 'Verificando…';
             var salt = u ? u.salt : '00000000000000000000000000000000';
-            hashPassword(passEl.value, salt).then(function (h) {
+            // tolera espacios al copiar y guiones largos que ponen algunos teclados / WhatsApp
+            var raw = passEl.value;
+            var norm = raw.trim().replace(/[\u2010-\u2015\u2212]/g, '-');
+            hashPassword(raw, salt).then(function (h) {
+                if (u && h !== u.hash && norm !== raw) return hashPassword(norm, salt);
+                return h;
+            }).then(function (h) {
                 if (u && h === u.hash) {
                     saveSession(u, remEl.checked);
                     track('studio360-login', { user: u.user });
@@ -121,7 +127,7 @@
                 } else {
                     fails++;
                     track('studio360-login-failed');
-                    err.textContent = 'Usuario o contraseña incorrectos.';
+                    err.textContent = u ? 'La contraseña no coincide (revisá mayúsculas y guiones).' : 'Ese usuario no existe.';
                     passEl.value = '';
                     passEl.focus();
                     // frena los intentos repetidos
