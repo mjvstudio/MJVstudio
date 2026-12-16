@@ -15,4 +15,5 @@
 
 window.STUDIO_USERS = [
     { user: 'martin', name: 'Martin', salt: 'b8db63dc0e986cc175132154974b0fd7', hash: '42e56e5f52cec2a9917549af4e7a363859cee96adfa8babe915e4f1e39b0b049' },
+    { user: 'majo', name: 'Maria Jose Vera', salt: 'd9810990fe6853f701e4059ae246fee9', hash: 'bbc0b087f3d2314d68c536db7f9f61d127f00f628f76015dc565c0d06c41d03f' },
 ];
