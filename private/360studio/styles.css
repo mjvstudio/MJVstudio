@@ -3326,3 +3326,7 @@ body.drive-linked #settingsPanel .drive-card { display: block; }
 /* v1.7.4: recorrido guiado */
 #tourBtn svg { width: 24px; height: 24px; fill: #fff; }
 #tourBtn.enabled { background: linear-gradient(135deg, rgba(0,160,80,1), rgba(0,110,55,0.98)); }
+
+/* v1.7.6: buscar en Drive al reemplazar una escena */
+.drive-pick-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
+.drive-pick-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }

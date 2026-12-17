@@ -8,14 +8,14 @@
     <!-- PÁGINA PRIVADA: herramienta interna del estudio. No aparece en Google (noindex) ni en el mapa del sitio. -->
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/png" href="../../assets/logo_2.png">
-    <link rel="stylesheet" href="gate.css?v=1.7.5">
+    <link rel="stylesheet" href="gate.css?v=1.7.6">
     <script>window.STUDIO_WEB = true;
         // Versión: al subir cambios, reemplazala en todo este archivo para que nadie quede con archivos viejos en caché
-        window.STUDIO_VERSION = '1.7.5';</script>
+        window.STUDIO_VERSION = '1.7.6';</script>
 
-    <link rel="stylesheet" href="styles.css?v=1.7.5">
-    <link rel="stylesheet" href="hotspot-editor.css?v=1.7.5">
-    <link rel="stylesheet" href="blueprint.css?v=1.7.5">
+    <link rel="stylesheet" href="styles.css?v=1.7.6">
+    <link rel="stylesheet" href="hotspot-editor.css?v=1.7.6">
+    <link rel="stylesheet" href="blueprint.css?v=1.7.6">
     <script src="vendor/jszip.min.js"></script>
 </head>
 
@@ -49,7 +49,7 @@
     <div id="logo">
         <img src="img/logo.png" alt="Logo MJV Studio">
     </div>
-    <div id="studioVersion">v1.7.5</div>
+    <div id="studioVersion">v1.7.6</div>
 
     <div id="projectName">Cargando...</div>
     <div id="sceneNameDisplay">Cargando...</div>
@@ -60,7 +60,7 @@
         <span id="driveStatus"></span>
         <button type="button" id="driveLinkBtn" style="display:none" title="Crear el proyecto en una carpeta de Drive o abrir uno"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>Vincular Drive</button>
     </div>
-    <a id="waBtn" target="_blank" rel="noopener" title="Consultar por WhatsApp"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path fill="#fff" d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3zm0 23.6a10.6 10.6 0 0 1-5.4-1.5l-.4-.2-3.9 1 1-3.8-.3-.4A10.6 10.6 0 1 1 16 26.6zm5.8-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1a8.7 8.7 0 0 1-4.3-3.8c-.3-.6.3-.5.9-1.7.5-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.3 3.4 14.7 14.7 0 0 0 5.7 5c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.8 2.8 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.4z"/></svg><span>Consultar</span></a>
+    <a id="waBtn" target="_blank" rel="noopener" title="Consultar por WhatsApp"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path fill="#fff" d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3zm0 23.6a10.6 10.6 0 0 1-5.4-1.5l-.4-.2-3.9 1 1-3.8-.3-.4A10.6 10.6 0 1 1 16 26.6zm5.8-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1a8.7 8.7 0 0 1-4.3-3.8c-.3-.6.3-.5.9-1.7.6-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.3 3.4 14.7 14.7 0 0 0 5.7 5c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.8 2.8 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.4z"/></svg><span>Consultar</span></a>
     <div id="variantBar"></div>
     <div id="exitPresentationBtn" title="Volver a editar">✎</div>
 
@@ -344,6 +344,8 @@
                         <p id="rEquirectInfo" class="pm-hint"></p>
                     </div>
                 </div>
+
+                <div id="rDriveBtn" class="pm-btn pm-btn--secondary drive-pick-btn" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></svg>Buscar la imagen en Google Drive</div>
 
                 <div id="rSceneProgress" class="pm-progress" style="display:none">
                     <div class="pm-progress-bar"><div id="rSceneProgressFill" class="pm-progress-fill"></div></div>
@@ -629,25 +631,25 @@
         </div>
     </div>
 
-    <script src="google-config.js?v=1.7.5"></script>
-    <script src="data.js?v=1.7.5"></script>
+    <script src="google-config.js?v=1.7.6"></script>
+    <script src="data.js?v=1.7.6"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "./vendor/three.module.js",
-                "./script.js": "./script.js?v=1.7.5",
-                "./hotspot-editor.js": "./hotspot-editor.js?v=1.7.5",
-                "./blueprint.js": "./blueprint.js?v=1.7.5",
-                "./cloud.js": "./cloud.js?v=1.7.5",
-                "./drive.js": "./drive.js?v=1.7.5",
-                "./local.js": "./local.js?v=1.7.5",
-                "./plan-align.js": "./plan-align.js?v=1.7.5"
+                "./script.js": "./script.js?v=1.7.6",
+                "./hotspot-editor.js": "./hotspot-editor.js?v=1.7.6",
+                "./blueprint.js": "./blueprint.js?v=1.7.6",
+                "./cloud.js": "./cloud.js?v=1.7.6",
+                "./drive.js": "./drive.js?v=1.7.6",
+                "./local.js": "./local.js?v=1.7.6",
+                "./plan-align.js": "./plan-align.js?v=1.7.6"
             }
         }
     </script>
     <script src="../../analytics.js"></script>
-    <script src="users.js?v=1.7.5"></script>
-    <script src="gate.js?v=1.7.5"></script>
+    <script src="users.js?v=1.7.6"></script>
+    <script src="gate.js?v=1.7.6"></script>
 </body>
 
 </html>

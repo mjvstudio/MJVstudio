@@ -734,6 +734,15 @@ async function storeVariantFiles(s, files, name) {
 }
 const variantOf = (name) => { const m = String(name).replace(/\.[a-z]+$/i, '').match(/^(.*?)\s*@\s*(.+)$/); return m ? { base: m[1].trim(), variant: m[2].trim() } : null; };
 
+// El render anterior de una escena que recibe imagen nueva pasa a _descartados (si no, volvería como "nuevo")
+async function retireOldSources(meta, sceneId, keepKey) {
+    for (const [k, v] of Object.entries(meta.sources || {})) {
+        if (v.sceneId !== sceneId || v.variant || k === keepKey) continue;
+        try { await Drive.discardSource(meta, v, k); } catch (e) { console.warn('Drive: no se pudo descartar', k, e); }
+        delete meta.sources[k];
+    }
+}
+
 // Copia en Renders lo que se añadió desde la compu (o desde otra carpeta de Drive)
 let pendingSourceUpload = false;
 async function uploadSourcesFor(scenes) {
@@ -752,14 +761,14 @@ async function uploadSourcesFor(scenes) {
         for (const sc of scenes) {
             setDriveStatus('pending', `Copiando a Renders ${++n}/${scenes.length}…`);
             if (sc.type === 'cubemap') {
+                await retireOldSources(meta, sc.finalId, `R/${sc.name}/`);
                 const folder = await Drive.createFolder(sc.name, meta.rendersId);
                 const rs = [];
                 for (const f of Object.values(sc.faces)) rs.push(await put(f, folder.id));
                 meta.sources[`R/${sc.name}/`] = { ids: rs.map(r => r.id).sort().join(','), mod: rs.map(r => r.modifiedTime).sort().pop(), sceneId: sc.finalId, kind: 'cubemap' };
             } else {
                 const r = await put(sc.equirectFile, meta.rendersId);
-                // si ya había una fuente para esa escena con otro nombre, se reemplaza
-                for (const [k, v] of Object.entries(meta.sources)) if (v.sceneId === sc.finalId && k !== `R/${sc.equirectFile.name}`) delete meta.sources[k];
+                await retireOldSources(meta, sc.finalId, `R/${sc.equirectFile.name}`);
                 meta.sources[`R/${sc.equirectFile.name}`] = { ids: r.id, mod: r.modifiedTime, sceneId: sc.finalId, kind: 'equirect' };
             }
         }
@@ -2269,6 +2278,29 @@ function openReplaceSceneModal(idx) {
         b.classList.toggle('active', b.dataset.rmode === 'cubemap'));
     document.getElementById('rMode-cubemap').style.display = '';
     document.getElementById('rMode-equirect').style.display = 'none';
+    const db = document.getElementById('rDriveBtn');
+    if (db) db.style.display = Drive.canSaveToDrive?.() ? '' : 'none';
+}
+// Buscar la imagen nueva en Drive: una imagen 360° o las 6 caras
+async function replaceFromDrive() {
+    if (replaceSceneIndex === null || !await driveSignInIfNeeded()) return;
+    let docs;
+    try { docs = await Drive.pickDriveImages('Elegí la imagen 360° (o las 6 caras)', projectData.drive?.rendersId || 'root'); }
+    catch (e) { showMessage(Drive.driveErrorText(e), 5000); return; }
+    if (!docs?.length) return;
+    const statusEl = document.getElementById('rSceneStatus');
+    document.getElementById('rSceneProgress').style.display = '';
+    statusEl.textContent = 'Bajando de Drive…';
+    try {
+        const files = await Drive.downloadDriveFiles(docs, (d, t) => { statusEl.textContent = `Bajando de Drive ${d}/${t}…`; });
+        document.getElementById('rSceneProgress').style.display = 'none';
+        if (files.length >= 6) { setReplaceMode('cubemap'); processReplaceCubemap(files); }
+        else { setReplaceMode('equirect'); processReplaceEquirect(files[0]); }
+    } catch (e) {
+        console.error(e);
+        document.getElementById('rSceneProgress').style.display = 'none';
+        showMessage(Drive.driveErrorText(e), 5000);
+    }
 }
 function closeReplaceSceneModal() {
     document.getElementById('replaceSceneModal').classList.remove('open');
@@ -2368,6 +2400,12 @@ async function confirmReplaceScene() {
         fillEl.style.width = '100%';
         statusEl.textContent = '¡Reemplazado!';
         saveToLocalStorage();
+        // la imagen nueva también queda en Renders del proyecto (y pasa a ser la de esta escena)
+        if (driveLinked()) {
+            uploadSourcesFor([replaceSceneMode === 'cubemap'
+                ? { type: 'cubemap', faces: replaceSceneFiles, name: scene.name || scene.id, finalId: scene.id }
+                : { type: 'equirect', equirectFile: replaceEquirectFile, name: scene.name || scene.id, finalId: scene.id }]);
+        }
 
         setTimeout(() => {
             closeReplaceSceneModal();
@@ -2417,6 +2455,7 @@ function initReplaceSceneModal() {
     });
 
     document.getElementById('rSceneConfirmBtn')?.addEventListener('click', confirmReplaceScene);
+    document.getElementById('rDriveBtn')?.addEventListener('click', replaceFromDrive);
 }
 
 
@@ -4674,4 +4713,4 @@ function initTour() {
 initTour();
 
 // para pruebas automáticas
-window.__dbg = { get idx() { return currentSceneIndex; }, get tourOn() { return tourOn; }, apply: () => applyDriveChanges(), variantOf: (n) => variantOf(n), sk: (n) => sceneKey(cleanSceneName(n)), deleteScene: (i) => deleteScene(i), checkVersion: () => checkNewVersion(), expire: () => Drive._expireForTest(), presence: () => presenceTick(), get rendersOnly() { return rendersOnly; }, checkDrive: (f) => checkDriveSources(f), get driveChanges() { return driveChanges; }, get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };
+window.__dbg = { replace: (i) => openReplaceSceneModal(i), get idx() { return currentSceneIndex; }, get tourOn() { return tourOn; }, apply: () => applyDriveChanges(), variantOf: (n) => variantOf(n), sk: (n) => sceneKey(cleanSceneName(n)), deleteScene: (i) => deleteScene(i), checkVersion: () => checkNewVersion(), expire: () => Drive._expireForTest(), presence: () => presenceTick(), get rendersOnly() { return rendersOnly; }, checkDrive: (f) => checkDriveSources(f), get driveChanges() { return driveChanges; }, get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };
