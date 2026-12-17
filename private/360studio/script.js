@@ -409,8 +409,9 @@ function setDriveStatus(state, text) {
     el.textContent = text || '';
     el.title = state === 'connect' ? 'Tocá para entrar con Google y seguir guardando en Drive'
         : state === 'error' ? `${driveLastError ? driveLastError + ' · ' : ''}Tocá para reintentar` : '';
-    // la sesión de Google dura una hora y no se guarda al recargar: se avisa una vez
-    if (state === 'connect' && was !== 'connect') showMessage('Para seguir guardando en Drive, tocá "Drive: tocá para conectar" (arriba a la izquierda)', 6000);
+    // la sesión de Google dura una hora: se reconecta con tu próximo clic
+    if (state === 'connect' && !reconnectFailed) { el.textContent = 'Drive: se reconecta con tu próximo clic'; armDriveReconnect(); }
+    if (state === 'saved') reconnectFailed = false;
 }
 function scheduleDriveSync(delay = 3000) {
     if (!Drive.canSaveToDrive?.() || !projectData?.drive?.autosync || !driveDirty) return;
@@ -418,7 +419,7 @@ function scheduleDriveSync(delay = 3000) {
     driveTimer = setTimeout(() => runDriveSync(), delay);
 }
 async function runDriveSync(force = false) {
-    if (!projectData?.drive?.autosync) return;
+    if (!projectData?.drive?.autosync || rendersOnly) return;
     if (driveBusy) { scheduleDriveSync(2000); return; }
     if (!Drive.googleSignedIn()) { setDriveStatus('connect', 'Drive: tocá para conectar'); return; }
     driveBusy = true;
@@ -627,8 +628,10 @@ async function applyDriveChanges() {
     const meta = projectData.drive;
     meta.sources = meta.sources || {};
     const { added, changed, removed } = driveChanges;
-    const renders = [...added, ...changed].filter(u => u.kind !== 'plano');
-    const planos = [...added, ...changed].filter(u => u.kind === 'plano');
+    const all = [...added, ...changed];
+    const variantUnits = all.filter(u => u.kind !== 'plano' && variantOf(u.name));
+    const renders = all.filter(u => u.kind !== 'plano' && !variantOf(u.name));
+    const planos = all.filter(u => u.kind === 'plano');
     sourcesBusy = true;
     try {
         // 1) renders
@@ -659,6 +662,20 @@ async function applyDriveChanges() {
                 if (u && sc.finalId) meta.sources[u.key] = { ids: u.ids, mod: u.mod, sceneId: sc.finalId, kind: u.kind };
             }
         }
+        // 1b) versiones por nombre: "Living @noche.jpg" o la carpeta "Living @noche" → versión "noche" de Living
+        const skipped = [];
+        for (const u of variantUnits) {
+            const v = variantOf(u.name);
+            const s = (u.sceneId && projectData.scenes.find(x => x.id === u.sceneId)) ||
+                projectData.scenes.find(x => sceneKey(x.name || '') === sceneKey(cleanSceneName(v.base)));
+            if (!s) { skipped.push(u.name); continue; }
+            showMessage(`Versión "${v.variant}" de ${s.name}…`, 0);
+            const files = await Drive.downloadDriveFiles(u.files);
+            const key = await storeVariantFiles(s, files, v.variant);
+            meta.sources[u.key] = { ids: u.ids, mod: u.mod, sceneId: s.id, variant: key, kind: u.kind };
+        }
+        if (variantUnits.length) { renderVariantBar(); if (projectData.scenes[currentSceneIndex]) loadScene(currentSceneIndex, { view: { yaw: cameraYaw, pitch: cameraPitch, fov: camera.fov / 50 } }).catch(() => {}); }
+        if (skipped.length) setTimeout(() => showMessage(`No encontré la escena para: ${skipped.join(', ')} (la parte antes de @ tiene que ser el nombre de la escena)`, 6000), 3200);
         // 2) planos
         for (const u of planos) {
             const [file] = await Drive.downloadDriveFiles(u.files);
@@ -669,7 +686,7 @@ async function applyDriveChanges() {
             if (final) meta.sources[u.key] = { ids: u.ids, mod: u.mod, level: final, kind: 'plano' };
         }
         // 3) borrados en Drive
-        const gone = removed.filter(r => r.kind !== 'plano' && r.sceneId && projectData.scenes.some(s => s.id === r.sceneId));
+        const gone = removed.filter(r => r.kind !== 'plano' && !r.variant && r.sceneId && projectData.scenes.some(s => s.id === r.sceneId));
         removed.forEach(r => delete meta.sources[r.key]);
         if (gone.length) {
             const names = gone.map(r => projectData.scenes.find(s => s.id === r.sceneId).name).join(', ');
@@ -690,6 +707,50 @@ async function applyDriveChanges() {
     renderDriveChangesUi();
     setTimeout(() => checkDriveSources(true), 1500);
 }
+
+async function discardRendersOf(sceneId) {
+    if (!driveLinked() || !Drive.googleSignedIn()) return;
+    const meta = projectData.drive;
+    const entries = Object.entries(meta.sources || {}).filter(([, v]) => v.sceneId === sceneId);
+    if (!entries.length) return;
+    for (const [key, src] of entries) {
+        try { await Drive.discardSource(meta, src, key); delete meta.sources[key]; }
+        catch (e) { console.warn('Drive: no se pudo descartar', key, e); }
+    }
+    saveToLocalStorage();
+    showMessage('El render de la escena borrada pasó a Renders/_descartados', 3500);
+}
+
+// Reparar: vuelve a traer de Renders la imagen de cada escena (por si se borró algo de _studio)
+async function repairFromRenders() {
+    if (!driveLinked() || readOnly) { showMessage('Este proyecto no está vinculado a Drive', 3000); return; }
+    if (!await driveSignInIfNeeded()) return;
+    const ok = await uiAsk({ title: 'Reparar desde Renders', text: 'Se vuelven a cargar las imágenes de cada escena desde la carpeta Renders de Drive. Los vínculos, el plano y los nombres no cambian.', okLabel: 'Reparar' });
+    if (ok !== true) return;
+    try {
+        const meta = projectData.drive;
+        await Drive.ensureProjectStructure(meta);
+        const units = await Drive.scanSources(meta);
+        const known = meta.sources || {};
+        const changed = Object.values(units).filter(u => known[u.key]?.sceneId || known[u.key]?.level)
+            .map(u => ({ ...u, sceneId: known[u.key].sceneId, level: known[u.key].level, variant: known[u.key].variant }));
+        if (!changed.length) { showMessage('No hay renders vinculados a escenas para reparar', 3500); return; }
+        driveChanges = { added: [], changed, removed: [] };
+        await applyDriveChanges();
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+
+// Guarda una versión de una escena (desde 6 caras o desde una imagen 360°), sin preguntar nada
+async function storeVariantFiles(s, files, name) {
+    let key = (s.variants || []).find(v => (v.name || '').toLowerCase() === name.toLowerCase())?.key;
+    if (!key) key = String(Math.max(...variantKeys(s).map(Number)) + 1);
+    const faces = files.length >= 6 ? parseCubemapFolder(files) : await equirectToCubemap(files[0]);
+    for (const [face, blob] of Object.entries(faces)) await storeImage(`project/${s.id}/${key}/${face}.jpg`, blob);
+    if (!s.variants?.length) s.variants = [{ key: '1', name: 'Principal' }];
+    if (!s.variants.some(v => v.key === key)) s.variants.push({ key, name });
+    return key;
+}
+const variantOf = (name) => { const m = String(name).replace(/\.[a-z]+$/i, '').match(/^(.*?)\s*@\s*(.+)$/); return m ? { base: m[1].trim(), variant: m[2].trim() } : null; };
 
 // Copia en Renders lo que se añadió desde la compu (o desde otra carpeta de Drive)
 let pendingSourceUpload = false;
@@ -1040,6 +1101,15 @@ function autoRotateStep(now) {
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
     const s = projectData?.settings;
+    if (tourOn && !transitioning && !document.hidden && scene?.background) {
+        // recorrido guiado: gira despacio mientras muestra cada espacio
+        const want = cameraYaw + autoDir * (6 * Math.PI / 180) * dt;
+        cameraYaw = want;
+        cameraPitch *= 1 - Math.min(1, dt * 0.8);
+        updateCameraRotation();
+        if (Math.abs(cameraYaw - want) > 1e-6) autoDir = -autoDir;
+        return;
+    }
     if (!s?.autoRotate || transitioning || isMouseDown || document.hidden || !scene?.background) return;
     if (!document.body.classList.contains('presentation') && !window.STUDIO_VIEWER) return;   // al editar no molesta
     if (now - lastUserInput < (s.autoRotateDelay ?? 4) * 1000) return;
@@ -1228,6 +1298,55 @@ function hideBoot() {
     if (!b || b.classList.contains('gone')) return;
     b.classList.add('gone');
     setTimeout(() => b.remove(), 700);
+    if (window.STUDIO_VIEWER) setTimeout(showDragHint, 900);
+    initMiniPlan();
+}
+// Plano chico en el celular (no tapa el espacio); el botón ⤢ lo agranda y lo vuelve a achicar
+function initMiniPlan() {
+    const bp = document.getElementById('blueprintContainer');
+    if (!bp || document.getElementById('bpExpandBtn')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = 'bpExpandBtn'; b.setAttribute('aria-label', 'Agrandar el plano');
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+    b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const big = bp.classList.toggle('bp-big');
+        b.innerHTML = big ? '<svg viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+        b.setAttribute('aria-label', big ? 'Achicar el plano' : 'Agrandar el plano');
+        place(); setTimeout(place, 350);
+    });
+    bp.appendChild(b);
+    // el botón va en la esquina de la imagen del plano (que puede estar achicada o centrada)
+    const place = () => {
+        const img = document.getElementById('blueprintImage');
+        if (!img) return;
+        const r = img.getBoundingClientRect(), c = bp.getBoundingClientRect();
+        b.style.left = (r.right - c.left - 20) + 'px';
+        b.style.top = (r.top - c.top - 14) + 'px';
+    };
+    new MutationObserver(() => { place(); setTimeout(place, 350); }).observe(bp, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', place);
+    document.getElementById('blueprintImage')?.addEventListener('load', place);
+    try { new ResizeObserver(place).observe(bp); } catch (e) {}
+}
+
+// Pista para el cliente, la primera vez: cómo mirar y cómo caminar
+function showDragHint() {
+    try { if (localStorage.getItem('mjv_hint_seen')) return; } catch (e) {}
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const h = document.createElement('div');
+    h.id = 'dragHint';
+    h.innerHTML = `<div class="dh-hand"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.9-2.6L4 14.6a1.5 1.5 0 0 1 2.3-1.9L9 15"/></svg></div>
+        <div class="dh-text"><b>${touch ? 'Deslizá' : 'Arrastrá'} para mirar alrededor</b><span>${touch ? 'Tocá' : 'Hacé clic en'} las flechas para pasar a otro espacio</span></div>`;
+    document.body.appendChild(h);
+    const done = () => {
+        try { localStorage.setItem('mjv_hint_seen', '1'); } catch (e) {}
+        h.classList.add('out');
+        setTimeout(() => h.remove(), 400);
+        document.removeEventListener('pointerdown', done, true);
+    };
+    document.addEventListener('pointerdown', done, true);
+    setTimeout(done, 7000);
 }
 
 function showEmptyState(show) {
@@ -1290,6 +1409,7 @@ function loadScene(index, opts = {}) {
         if (token !== sceneLoadToken) { if (!opts.texture) texture.dispose(); return false; }
         if (scene.background && scene.background.isTexture) scene.background.dispose();
         scene.background = texture;
+        if (texture.userData?.hi) { scene.background = texture.userData.hi; texture.dispose(); }
         showMessage('');
         applyInitialView(sceneData, opts.view);
         loadInfoText(sceneData.id);
@@ -1313,10 +1433,38 @@ function loadScene(index, opts = {}) {
 }
 
 // Carga las 6 caras de una escena (sin mostrarla). null si falla.
+function loadCube(urls) {
+    return new Promise(res => new THREE.CubeTextureLoader().load(urls, t => res(t), undefined, (err) => { console.error(err); res(null); }));
+}
 function fetchSceneTexture(sceneData, key = activeVariant(sceneData)) {
-    return resolveFaceUrls(`project/${sceneData.id}/${key}/`).then(urls => new Promise(res => {
-        new THREE.CubeTextureLoader().load(urls, t => res(t), undefined, (err) => { console.error(err); res(null); });
-    }));
+    const base = `project/${sceneData.id}/${key}/`;
+    // link del cliente: primero la versión liviana (se ve al instante) y después la nítida, que la reemplaza sola
+    if (projectData?.lowRes && SERVER_BASE) {
+        const loUrls = FACES.map(f => resolveUrl(`${base}lo/${f}.jpg`));
+        return loadCube(loUrls).then(lo => {
+            if (!lo) return resolveFaceUrls(base).then(loadCube);
+            resolveFaceUrls(base).then(loadCube).then(hi => {
+                if (!hi) return;
+                if (scene.background === lo) { scene.background = hi; lo.dispose(); }
+                else lo.userData.hi = hi;          // se aplica cuando esta escena se muestre
+            });
+            return lo;
+        });
+    }
+    return resolveFaceUrls(base).then(loadCube);
+}
+// Achica una imagen (lado mayor = max) y la devuelve como JPG
+async function shrinkImage(blob, max, quality) {
+    try {
+        const bmp = await createImageBitmap(blob);
+        if (Math.max(bmp.width, bmp.height) <= max * 1.5) { bmp.close?.(); return null; }   // ya es liviana
+        const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        bmp.close?.();
+        return await new Promise(r => c.toBlob(r, 'image/jpeg', quality));
+    } catch (e) { return null; }
 }
 
 // Deja en la memoria del navegador las imágenes de los espacios vinculados,
@@ -2099,8 +2247,12 @@ function deleteScene(idx) {
     toast.append(label, btn);
     document.body.appendChild(toast);
 
+    let undone = false;
+    // si no se deshace, su render en Drive pasa a Renders/_descartados (así no vuelve a aparecer como nuevo)
+    setTimeout(() => { if (!undone && projectData === project && !project.scenes.some(s => s.id === removed.id)) discardRendersOf(removed.id); }, 10500);
     btn.addEventListener('click', () => {
         if (transitioning || addingScenes) return;
+        undone = true;
         closeSceneUndo();
         if (projectData !== project) { showMessage('El proyecto cambió: ya no se puede deshacer', 3000); return; }
         const at = Math.min(idx, project.scenes.length);
@@ -3187,7 +3339,7 @@ function handleSaveChanges() {
 }
 
 // prefix: carpeta dentro del ZIP (para el link del cliente: recorridos/<nombre>/)
-async function exportProjectAsZip({ prefix = '', filename: forcedName = null, doneMsg = 'Proyecto exportado ✓', extra = {} } = {}) {
+async function exportProjectAsZip({ prefix = '', filename: forcedName = null, doneMsg = 'Proyecto exportado ✓', extra = {}, lowRes = false } = {}) {
     showMessage('Preparando ZIP...', 0);
     const zip = new JSZip();
     Object.entries(extra).forEach(([p, v]) => zip.file(prefix + p, v));
@@ -3195,6 +3347,7 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
 
     // Solo se exportan las escenas y planos que siguen en el proyecto
     const added = new Set();
+    let loMade = 0;
     const addPath = async (path) => {
         if (added.has(path)) return true;
         if (sceneImageBlobs[path]) { zip.file(prefix + path, sceneImageBlobs[path]); added.add(path); return true; }
@@ -3213,7 +3366,16 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
             const base = `project/${s.id}/${key}/`;
             for (const face of FACES) {
                 for (const ext of ['jpg','png','jpeg','webp']) {
-                    if (await addPath(`${base}${face}.${ext}`)) break;
+                    if (await addPath(`${base}${face}.${ext}`)) {
+                        // para el link del cliente: una copia liviana de cada cara, que se ve primero
+                        if (lowRes) {
+                            const p = `${base}${face}.${ext}`;
+                            const src = sceneImageBlobs[p] || await fetch(resolveUrl(p)).then(r => r.ok ? r.blob() : null).catch(() => null);
+                            const lo = src && await shrinkImage(src, 512, 0.72);
+                            if (lo) { zip.file(`${prefix}${base}lo/${face}.jpg`, lo); loMade++; }
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -3230,6 +3392,7 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
     const exportData = JSON.parse(JSON.stringify(projectData));
     delete exportData.assetMap;
     delete exportData.drive;
+    if (lowRes && loMade) exportData.lowRes = true;
     zip.file(prefix + 'indice de escenas.txt', projectData.scenes.map((s, i) => `${i + 1}. ${s.name || s.id}  →  carpeta project/${s.id}`).join('\r\n') + '\r\n');
     zip.file(prefix + 'data.js', `var APP_DATA = ${JSON.stringify(exportData, null, 4)};\n`);
 
@@ -3977,7 +4140,7 @@ function parseDataJs(text) {
 function applyProject(data, sceneIdx = 0) {
     setTimeout(updateContactButton, 0);
     driveDirty = false;
-    setTimeout(() => { setDriveLinkUi(); driveChanges = null; renderDriveChangesUi(); checkDriveSources(true); }, 50);
+    setTimeout(() => { setDriveLinkUi(); driveChanges = null; renderDriveChangesUi(); checkDriveSources(true); presenceOthers = []; renderPresence(); presenceTick(); }, 50);
     setTimeout(() => setDriveStatus(data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'saved' : 'connect') : '', data?.drive?.autosync && Drive.canSaveToDrive?.() ? (Drive.googleSignedIn() ? 'Drive ✓' : 'Drive: tocá para conectar') : ''), 0);
     projectData = normalizeProject(data);
     window.projectData = projectData;
@@ -4183,6 +4346,7 @@ function initSettingsPanel() {
     });
     document.getElementById('presentationBtn')?.addEventListener('click', () => setPresentation(true));
     document.getElementById('publishBtn')?.addEventListener('click', publishForClient);
+    document.getElementById('repairBtn')?.addEventListener('click', repairFromRenders);
     document.getElementById('reviewBtn')?.addEventListener('click', openReview);
 }
 
@@ -4287,7 +4451,7 @@ async function publishForClient() {
         try { await navigator.clipboard?.writeText(link); } catch (e) {}
         const extra = { 'index.html': sharePage(slug, projectData.name || 'Proyecto', !!cover) };
         if (cover) extra['portada.jpg'] = cover;
-        await exportProjectAsZip({ prefix: `recorridos/${slug}/`, filename: `recorrido-${slug}.zip`, doneMsg: 'ZIP listo · el link quedó copiado', extra });
+        await exportProjectAsZip({ prefix: `recorridos/${slug}/`, filename: `recorrido-${slug}.zip`, doneMsg: 'ZIP listo · el link quedó copiado', extra, lowRes: true });
     });
     document.body.appendChild(wrap);
     window.disableCameraDrag?.();
@@ -4590,7 +4754,7 @@ async function init() {
         if (files.length) previewImagesToAdd(files).catch(err => { console.error(err); showMessage('No se pudieron leer las imágenes', 3000); });
     });
     setDriveLinkUi();
-    if (Drive.canSaveToDrive?.()) scheduleSourcesCheck();
+    if (Drive.canSaveToDrive?.()) { scheduleSourcesCheck(); startPresence(); }
     document.getElementById('driveStatus')?.addEventListener('click', async (e) => {
         const st = e.currentTarget.dataset.state;
         if (st !== 'connect' && st !== 'error') return;
@@ -4698,9 +4862,233 @@ function initBarTips() {
         if (!current.contains(e.relatedTarget)) hide();
     });
     document.addEventListener('pointerdown', hide, true);
+    // en pantallas táctiles: mantener apretado un botón muestra su nombre (y ese toque no lo activa)
+    let lp = 0, lpEl = null, lpX = 0, lpY = 0, swallow = null;
+    document.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        const el = e.target.closest?.(TIP_SEL);
+        if (!el) return;
+        if (el.title) { el.dataset.tip = el.title; el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
+        lpEl = el; lpX = e.clientX; lpY = e.clientY;
+        clearTimeout(lp);
+        lp = setTimeout(() => {
+            if (!lpEl) return;
+            show(lpEl); swallow = lpEl;
+            navigator.vibrate?.(10);
+            setTimeout(hide, 1600);
+        }, 450);
+    }, true);
+    const cancelLp = () => { clearTimeout(lp); lpEl = null; };
+    document.addEventListener('pointermove', (e) => { if (lpEl && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) cancelLp(); }, true);
+    document.addEventListener('pointerup', cancelLp, true);
+    document.addEventListener('pointercancel', cancelLp, true);
+    document.addEventListener('click', (e) => { if (swallow && swallow.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } swallow = null; }, true);
+    document.addEventListener('contextmenu', (e) => { if (e.target.closest?.(TIP_SEL)) e.preventDefault(); }, true);
     window.addEventListener('blur', hide);
     window.addEventListener('wheel', hide, { passive: true });
 }
 
+
+// ==========================================
+// v1.7.0 · ETAPA 1: RECONECTAR SOLO, QUIÉN ESTÁ EDITANDO, MODO "SOLO RENDERS"
+// ==========================================
+// Reconectar con Google en el primer clic (el navegador solo deja abrir la ventana de Google con un clic tuyo)
+let reconnectArmed = false, reconnectFailed = false;
+function armDriveReconnect() {
+    if (reconnectArmed || reconnectFailed || (readOnly && !rendersOnly)) return;
+    reconnectArmed = true;
+    const go = async () => {
+        document.removeEventListener('pointerdown', go, true);
+        reconnectArmed = false;
+        if (Drive.googleSignedIn() || !driveLinked()) return;
+        try {
+            await Drive.googleSignIn();
+            driveDirty = true;
+            if (!rendersOnly) runDriveSync(true);
+            checkDriveSources(true);
+            presenceTick();
+        } catch (e) { reconnectFailed = true; setDriveStatus('connect', 'Drive: tocá para conectar'); }
+    };
+    document.addEventListener('pointerdown', go, true);
+}
+// un minuto antes de que venza la hora de Google se prepara la reconexión
+setInterval(() => {
+    if (driveLinked() && Drive.googleSignedIn() && Drive.googleTokenLeft() < 90000) armDriveReconnect();
+}, 30000);
+
+// ---------- Presencia ----------
+const SESSION_ID = Math.random().toString(36).slice(2, 10);
+const PRESENCE_TTL = 3 * 60 * 1000;
+let rendersOnly = false, presenceOthers = [], presenceTimer = null, presenceAsked = null;
+async function presenceTick() {
+    if (!driveLinked() || !Drive.googleSignedIn() || document.hidden || window.STUDIO_VIEWER) return;
+    const meta = projectData.drive, pid = meta.folderId;
+    try {
+        const map = await Drive.readPresence(meta);
+        const now = Date.now();
+        for (const k of Object.keys(map)) if (now - (map[k]?.t || 0) > PRESENCE_TTL) delete map[k];
+        map[SESSION_ID] = { name: window.STUDIO_USER?.name || 'Alguien', user: window.STUDIO_USER?.user || '', t: now, mode: rendersOnly ? 'renders' : 'edit' };
+        await Drive.writePresence(meta, map);
+        if (projectData.drive?.folderId !== pid) return;
+        const me = window.STUDIO_USER?.user;
+        presenceOthers = Object.entries(map).filter(([k]) => k !== SESSION_ID)
+            .map(([, v]) => (me && v.user === me) ? { ...v, name: 'Vos en otra pestaña o compu' } : v);
+        renderPresence();
+        // al abrir un proyecto que otro está editando, se ofrece entrar solo a subir renders
+        const editing = presenceOthers.filter(o => o.mode === 'edit');
+        if (editing.length && !rendersOnly && presenceAsked !== pid && !readOnly) {
+            presenceAsked = pid;
+            const who = [...new Set(editing.map(o => o.name))].join(' y ');
+            const c = await uiAsk({ title: `${who} está editando este proyecto`,
+                text: 'Si los dos cambian el recorrido a la vez, uno puede pisar lo del otro. Podés entrar solo a subir renders: se guardan en la carpeta Renders y a quien edita le aparece el aviso para actualizar.',
+                okLabel: 'Solo subir renders', cancelLabel: 'Editar igual' });
+            if (c === true) setRendersOnly(true);
+        }
+    } catch (e) { console.warn('Drive: presencia', e); }
+}
+function renderPresence() {
+    let bar = document.getElementById('presenceBar');
+    const others = presenceOthers;
+    if (!others.length && !rendersOnly) { bar?.remove(); return; }
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'presenceBar';
+        document.getElementById('cloudBar')?.appendChild(bar);
+    }
+    const names = others.map(o => `${o.name}${o.mode === 'renders' ? ' (subiendo renders)' : ''}`);
+    bar.innerHTML = '';
+    if (names.length) {
+        const s = document.createElement('span');
+        s.className = 'pr-who';
+        s.textContent = `● ${[...new Set(names)].join(', ')} también ${others.length > 1 ? 'están' : 'está'} acá`;
+        bar.appendChild(s);
+    }
+    if (rendersOnly) {
+        const up = document.createElement('button');
+        up.type = 'button'; up.className = 'pr-btn'; up.textContent = 'Subir renders';
+        up.addEventListener('click', () => document.getElementById('rendersOnlyInput')?.click());
+        const ex = document.createElement('button');
+        ex.type = 'button'; ex.className = 'pr-btn pr-btn--ghost'; ex.textContent = 'Pasar a editar';
+        ex.addEventListener('click', async () => {
+            const ok = await uiAsk({ title: 'Pasar a editar', text: 'Se vuelve a abrir el proyecto desde Drive con lo último guardado, para que no pises lo de los demás.', okLabel: 'Pasar a editar' });
+            if (ok !== true) return;
+            setRendersOnly(false);
+            if (projectData.drive?.jsonId) openDriveProject(projectData.drive.jsonId, projectData.name);
+        });
+        const tag = document.createElement('span');
+        tag.className = 'pr-mode'; tag.textContent = 'Modo solo renders';
+        bar.append(tag, up, ex);
+    }
+}
+function setRendersOnly(on) {
+    rendersOnly = on;
+    setReadOnly(on);
+    document.body.classList.toggle('renders-only', on);
+    if (on) { clearTimeout(driveTimer); driveDirty = false; }
+    renderPresence();
+    presenceTick();
+    showMessage(on ? 'Modo solo renders: lo que subas va a la carpeta Renders' : 'Modo edición', 3000);
+}
+// en modo solo renders, los archivos van derecho a Renders (cada 6 caras con el mismo nombre de carpeta, en una subcarpeta)
+async function uploadRendersOnly(files) {
+    if (!driveLinked() || !files.length) return;
+    if (!await driveSignInIfNeeded()) return;
+    const meta = projectData.drive;
+    try {
+        await Drive.ensureProjectStructure(meta);
+        let n = 0;
+        for (const f of files) {
+            showMessage(`Subiendo a Renders ${++n}/${files.length}…`, 0);
+            await Drive.uploadRender(f, meta.rendersId);
+        }
+        showMessage(`${files.length} render${files.length > 1 ? 's' : ''} en Drive ✓ · a quien edita le aparece el aviso para actualizar`, 5000);
+    } catch (e) { console.error(e); showMessage(Drive.driveErrorText(e), 5000); }
+}
+function startPresence() {
+    clearInterval(presenceTimer);
+    presenceTimer = setInterval(presenceTick, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) presenceTick(); });
+    document.getElementById('rendersOnlyInput')?.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        uploadRendersOnly(files);
+    });
+}
+
+// ==========================================
+// v1.7.1: AVISO DE VERSIÓN NUEVA
+// ==========================================
+// Cada 5 minutos (y al volver a la pestaña) se mira la versión publicada; si hay otra, se ofrece actualizar
+let newVersionShown = false;
+async function checkNewVersion() {
+    if (newVersionShown || window.STUDIO_VIEWER || !window.STUDIO_VERSION || location.protocol === 'file:') return;
+    try {
+        const html = await (await fetch(`index.html?_=${Date.now()}`, { cache: 'no-store' })).text();
+        const m = html.match(/STUDIO_VERSION\s*=\s*'([^']+)'/);
+        if (!m || m[1] === window.STUDIO_VERSION) return;
+        newVersionShown = true;
+        const bar = document.createElement('div');
+        bar.id = 'newVersionBar';
+        bar.innerHTML = `<span>Hay una versión nueva del Studio (v${m[1]})</span><button type="button">Actualizar</button>`;
+        bar.querySelector('button').addEventListener('click', async () => {
+            bar.querySelector('button').disabled = true;
+            await flushLocalSave?.();
+            if (driveDirty && !rendersOnly) { try { await runDriveSync(); } catch (e) {} }
+            location.reload();
+        });
+        document.body.appendChild(bar);
+    } catch (e) {}
+}
+if (!window.STUDIO_VIEWER) {
+    setInterval(checkNewVersion, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewVersion(); });
+}
+
+// ==========================================
+// v1.7.4: RECORRIDO GUIADO
+// ==========================================
+// Pasa solo por todos los espacios, en el orden de la lista, girando despacio en cada uno.
+// Cualquier toque, arrastre o tecla lo frena.
+let tourOn = false, tourToken = 0;
+const TOUR_DWELL = 9000;
+function setTourBtn() {
+    const b = document.getElementById('tourBtn');
+    if (!b) return;
+    b.classList.toggle('enabled', tourOn);
+    b.dataset.tip = tourOn ? 'Frenar el recorrido' : 'Recorrido guiado (pasa solo por todos los espacios)';
+    b.innerHTML = tourOn ? '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
+}
+async function startTour() {
+    if (!projectData?.scenes?.length) return;
+    tourOn = true;
+    const token = ++tourToken;
+    setTourBtn();
+    closeAllPanels?.();
+    track('recorrido-guiado', {});
+    while (tourOn && token === tourToken) {
+        await new Promise(r => setTimeout(r, TOUR_DWELL));
+        if (!tourOn || token !== tourToken) break;
+        const next = (currentSceneIndex + 1) % projectData.scenes.length;
+        await navigateToScene(next);
+    }
+}
+function stopTour() {
+    if (!tourOn) return;
+    tourOn = false; tourToken++;
+    setTourBtn();
+    touchedNow?.();
+}
+function initTour() {
+    const b = document.getElementById('tourBtn');
+    if (!b) return;
+    setTourBtn();
+    b.addEventListener('click', (e) => { e.stopPropagation(); tourOn ? stopTour() : startTour(); });
+    const stopIfUser = (e) => { if (tourOn && !e.target.closest?.('#tourBtn')) stopTour(); };
+    document.addEventListener('pointerdown', stopIfUser, true);
+    document.addEventListener('wheel', stopIfUser, { capture: true, passive: true });
+    document.addEventListener('keydown', (e) => { if (tourOn && e.key !== 'F11') stopTour(); }, true);
+}
+initTour();
+
 // para pruebas automáticas
-window.__dbg = { checkDrive: (f) => checkDriveSources(f), get driveChanges() { return driveChanges; }, get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };
+window.__dbg = { get idx() { return currentSceneIndex; }, get tourOn() { return tourOn; }, apply: () => applyDriveChanges(), variantOf: (n) => variantOf(n), sk: (n) => sceneKey(cleanSceneName(n)), deleteScene: (i) => deleteScene(i), checkVersion: () => checkNewVersion(), expire: () => Drive._expireForTest(), presence: () => presenceTick(), get rendersOnly() { return rendersOnly; }, checkDrive: (f) => checkDriveSources(f), get driveChanges() { return driveChanges; }, get yaw() { return cameraYaw; }, set yaw(v) { cameraYaw = v; updateCameraRotation(); }, get grid() { return wireframeVisible; } };

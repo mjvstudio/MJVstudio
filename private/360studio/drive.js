@@ -10,7 +10,8 @@ let mode = null;          // 'google' cuando está configurado
 let gToken = null, gTokenExp = 0, gClient = null;
 // readonly: ver tus carpetas para cargar escenas · file: guardar los proyectos (solo toca lo que crea el Studio)
 // drive: ver y guardar en las carpetas del proyecto, también las que te compartieron (trabajo en equipo)
-const SCOPE = 'https://www.googleapis.com/auth/drive';
+const SCOPE = 'openid email profile https://www.googleapis.com/auth/drive';
+const TOK_KEY = 'mjv_gtok', EMAIL_KEY = 'mjv_gEmail';
 
 const gcfg = () => window.MJV_GOOGLE || {};
 export const googleConfigured = () => !!(gcfg().clientId && /apps\.googleusercontent\.com$/.test(gcfg().clientId));
@@ -22,6 +23,20 @@ export async function initDrive() {
 export const driveReady = () => !!mode;
 export const driveMode = () => mode;
 export const googleSignedIn = () => !!gToken && Date.now() < gTokenExp;
+// La sesión de Google (1 hora) se recuerda en esta pestaña: al recargar no hay que volver a conectar
+function saveToken(t, exp) {
+    gToken = t; gTokenExp = exp;
+    try { sessionStorage.setItem(TOK_KEY, JSON.stringify({ t, exp })); } catch (e) {}
+}
+(function restoreToken() {
+    try {
+        const s = JSON.parse(sessionStorage.getItem(TOK_KEY) || 'null');
+        if (s?.t && Date.now() < s.exp) { gToken = s.t; gTokenExp = s.exp; }
+    } catch (e) {}
+})();
+export const googleEmail = () => { try { return localStorage.getItem(EMAIL_KEY) || ''; } catch (e) { return ''; } };
+export const _expireForTest = () => { gTokenExp = 0; };
+export const googleTokenLeft = () => Math.max(0, gTokenExp - Date.now());
 
 function loadGsi() {
     if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
@@ -91,29 +106,42 @@ async function openPicker({ title, folders, parent = 'root' }) {
 }
 
 // Ventana de Google para entrar (tiene que llamarse desde un clic)
-export async function googleSignIn() {
+let signingIn = null;
+export function googleSignIn() {
+    // si ya hay una ventana de Google abierta, se espera esa (no se abren dos)
+    if (!signingIn) signingIn = doSignIn().finally(() => { signingIn = null; });
+    return signingIn;
+}
+async function doSignIn() {
     await loadGsi();
     return new Promise((resolve, reject) => {
         gClient = google.accounts.oauth2.initTokenClient({
             client_id: gcfg().clientId,
             scope: SCOPE,
-            callback: (r) => {
+            callback: async (r) => {
                 if (r && r.access_token) {
-                    gToken = r.access_token;
-                    gTokenExp = Date.now() + ((+r.expires_in || 3600) - 60) * 1000;
+                    saveToken(r.access_token, Date.now() + ((+r.expires_in || 3600) - 60) * 1000);
+                    // se recuerda la cuenta: la próxima vez Google no pregunta cuál
+                    if (!googleEmail()) {
+                        try {
+                            const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + gToken } })).json();
+                            if (u?.email) localStorage.setItem(EMAIL_KEY, u.email);
+                        } catch (e) {}
+                    }
                     resolve(true);
                 } else reject({ code: 'google_denied', detail: r && r.error });
             },
             error_callback: (e) => reject({ code: e && e.type === 'popup_closed' ? 'google_closed' : 'google_denied' })
         });
-        gClient.requestAccessToken({ prompt: googleSignedIn() ? '' : 'select_account' });
+        const hint = googleEmail();
+        gClient.requestAccessToken(hint ? { prompt: '', login_hint: hint } : { prompt: 'select_account' });
     });
 }
 
 async function gfetch(url, asBlob) {
     if (!googleSignedIn()) throw { code: 'google_signin' };
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + gToken } });
-    if (r.status === 401) { gToken = null; throw { code: 'google_signin' }; }
+    if (r.status === 401) { gToken = null; gTokenExp = 0; throw { code: 'google_signin' }; }
     if (r.status === 403 || r.status === 404) throw { code: 'google_forbidden' };
     if (!r.ok) throw { code: 'server_unavailable' };
     return asBlob ? r.blob() : r.json();
@@ -168,7 +196,7 @@ const uploaded = new Map();    // ruta -> blob ya subido en esta sesión
 async function greq(url, { method = 'GET', headers = {}, body = null, as = 'json' } = {}) {
     if (!googleSignedIn()) throw { code: 'google_signin' };
     const r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + gToken, ...headers } });
-    if (r.status === 401) { gToken = null; throw { code: 'google_signin' }; }
+    if (r.status === 401) { gToken = null; gTokenExp = 0; throw { code: 'google_signin' }; }
     if (r.status === 404) throw { code: 'not_found' };
     if (r.status === 403) { let m = ''; try { m = (await r.json())?.error?.message || ''; } catch (e) {} throw { code: 'google_forbidden', detail: m }; }
     if (!r.ok) { let m = ''; try { m = (await r.json())?.error?.message || ''; } catch (e) {} throw { code: 'server_unavailable', detail: `${r.status} ${m}` }; }
@@ -262,6 +290,46 @@ export async function proyectos360() {
     if (found[0]) return { id: found[0].id, title: 'Proyectos 360' };
     const f = await gFolder('Proyectos 360', ['root'], { mjv360: 'home' });
     return { id: f.id, title: 'Proyectos 360' };
+}
+
+// Mueve a Renders/_descartados los archivos de un render (el Studio no los mira ahí)
+export async function discardSource(meta, src, key) {
+    if (!meta.rendersId || !src?.ids) return;
+    let bin = (await gList(`'${q(meta.rendersId)}' in parents and name = '_descartados' and mimeType = '${FOLDER}' and trashed = false`, 1))[0];
+    if (!bin) bin = { id: (await gFolder('_descartados', [meta.rendersId])).id };
+    const ids = String(src.ids).split(',').filter(Boolean);
+    const move = async (id) => {
+        const f = await greq(`${GAPI}/${encodeURIComponent(id)}?fields=parents`);
+        const old = (f.parents || []).join(',');
+        await greq(`${GAPI}/${encodeURIComponent(id)}?addParents=${encodeURIComponent(bin.id)}${old ? '&removeParents=' + encodeURIComponent(old) : ''}&fields=id`,
+            { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    };
+    if (key.endsWith('/') && ids[0]) {
+        // carpeta con las 6 caras: se mueve la carpeta entera
+        const f = await greq(`${GAPI}/${encodeURIComponent(ids[0])}?fields=parents`);
+        if (f.parents?.[0] && f.parents[0] !== meta.rendersId) await move(f.parents[0]);
+        else for (const id of ids) await move(id);
+    } else for (const id of ids) await move(id);
+}
+
+// ---------- Quién está trabajando en el proyecto (archivo _studio/presencia.json) ----------
+export async function readPresence(meta) {
+    if (!meta.dataId) await ensureProjectStructure(meta);
+    if (!meta.presenceId) {
+        const f = (await gList(`'${q(meta.dataId)}' in parents and name = 'presencia.json' and trashed = false`, 1))[0];
+        if (!f) return {};
+        meta.presenceId = f.id;
+    }
+    try { return await greq(`${GAPI}/${encodeURIComponent(meta.presenceId)}?alt=media&supportsAllDrives=true`) || {}; }
+    catch (e) { if (e.code === 'not_found') { delete meta.presenceId; return {}; } throw e; }
+}
+export async function writePresence(meta, map) {
+    const blob = new Blob([JSON.stringify(map)], { type: 'application/json' });
+    if (meta.presenceId) {
+        try { await gUpload({ id: meta.presenceId, blob, mime: 'application/json' }); return; }
+        catch (e) { if (e.code !== 'not_found') throw e; }
+    }
+    meta.presenceId = (await gUpload({ name: 'presencia.json', parents: [meta.dataId], appProperties: { mjv360: 'presence' }, blob, mime: 'application/json' })).id;
 }
 
 // Mira una carpeta elegida: si tiene un proyecto del Studio devuelve su JSON
@@ -371,7 +439,16 @@ export async function saveToDrive(data, blobs, meta, { force = false, onProgress
         } catch (e) { if (e.code === 'not_found') meta.jsonId = null; else throw e; }
     }
     const paths = Object.keys(blobs);
-    const todo = paths.filter(p => !meta.assets[p] || uploaded.get(p) !== blobs[p]);
+    // huella de cada imagen (tamaño + muestras) guardada en el proyecto: al recargar no se vuelve a subir lo que ya está
+    meta.sig = meta.sig || {};
+    const todo = [];
+    for (const p of paths) {
+        if (!meta.assets[p]) { todo.push(p); continue; }
+        if (uploaded.get(p) === blobs[p]) continue;
+        const s = await blobSig(blobs[p]);
+        if (meta.sig[p] === s) { uploaded.set(p, blobs[p]); continue; }
+        todo.push(p);
+    }
     let n = 0;
     for (const p of todo) {
         onProgress(`Subiendo a Drive ${++n}/${todo.length}…`);
@@ -379,12 +456,14 @@ export async function saveToDrive(data, blobs, meta, { force = false, onProgress
         try { r = await gUpload({ id: meta.assets[p], name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.dataId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
         catch (e) { if (e.code !== 'not_found') throw e; r = await gUpload({ name: p.replace(/^project\//, '').replace(/\//g, ' · '), parents: [meta.dataId], appProperties: { mjv360: 'asset' }, blob: blobs[p], mime: blobs[p].type || mimeOf(p) }); }
         meta.assets[p] = r.id;
+        meta.sig[p] = await blobSig(blobs[p]);
         uploaded.set(p, blobs[p]);
     }
     for (const p of Object.keys(meta.assets)) {
         if (blobs[p]) continue;
         greq(`${GAPI}/${encodeURIComponent(meta.assets[p])}`, { method: 'DELETE', as: 'none' }).catch(() => {});
         delete meta.assets[p];
+        delete meta.sig[p];
     }
     onProgress('Guardando en Drive…');
     const json = new Blob([JSON.stringify({ ...data, drive: { ...meta } })], { type: 'application/json' });
@@ -393,6 +472,14 @@ export async function saveToDrive(data, blobs, meta, { force = false, onProgress
     meta.jsonId = r.id;
     meta.modified = r.modifiedTime;
     return meta;
+}
+
+async function blobSig(b) {
+    const n = 65536;
+    const parts = b.size <= n * 2 ? [b] : [b.slice(0, n), b.slice(b.size - n)];
+    const buf = await new Blob(parts).arrayBuffer();
+    const h = await crypto.subtle.digest('SHA-1', buf);
+    return b.size + ':' + Array.from(new Uint8Array(h)).slice(0, 10).map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
 // Mueve la carpeta del proyecto a otra carpeta de Drive

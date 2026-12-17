@@ -23,12 +23,13 @@
             var s = JSON.parse(raw);
             if (s.exp && Date.now() > s.exp) { clearSession(); return null; }
             var u = findUser(s.user);
-            if (!u || u.hash.slice(0, 12) !== s.k) return null;   // si cambia la contraseña o se borra el usuario, se cierra la sesión
+            if (!u || userKey(u) !== s.k) return null;   // si cambia la contraseña o se borra el usuario, se cierra la sesión
             return u;
         } catch (e) { return null; }
     }
+    function userKey(u) { return String(u.hash || ('g:' + (u.email || ''))).slice(0, 12); }
     function saveSession(u, remember) {
-        var s = JSON.stringify({ user: u.user, k: u.hash.slice(0, 12), exp: remember ? Date.now() + DAYS * 864e5 : 0 });
+        var s = JSON.stringify({ user: u.user, k: userKey(u), exp: remember ? Date.now() + DAYS * 864e5 : 0 });
         try { store('session').setItem(KEY, s); } catch (e) {}
         if (remember) { try { store('local').setItem(KEY, s); } catch (e) {} }
     }
@@ -40,6 +41,60 @@
         var n = String(name || '').trim().toLowerCase();
         return (window.STUDIO_USERS || []).filter(function (u) { return u.user.toLowerCase() === n; })[0] || null;
     }
+    function findByEmail(email) {
+        var e = String(email || '').trim().toLowerCase();
+        return (window.STUDIO_USERS || []).filter(function (u) { return u.email && u.email.toLowerCase() === e; })[0] || null;
+    }
+
+    // ---------- Entrar con Google: la misma cuenta deja conectado Drive ----------
+    var G_SCOPE = 'openid email profile https://www.googleapis.com/auth/drive';
+    function loadGsi() {
+        return new Promise(function (res, rej) {
+            if (window.google && google.accounts && google.accounts.oauth2) return res();
+            var s = document.createElement('script');
+            s.src = 'https://accounts.google.com/gsi/client';
+            s.async = true;
+            s.onload = function () { res(); };
+            s.onerror = function () { rej(); };
+            document.head.appendChild(s);
+        });
+    }
+    function googleLogin(remember, err, gbtn) {
+        var cfg = window.MJV_GOOGLE || {};
+        err.textContent = '';
+        gbtn.disabled = true;
+        var hint = ''; try { hint = localStorage.getItem('mjv_gEmail') || ''; } catch (e) {}
+        loadGsi().then(function () {
+            var client = google.accounts.oauth2.initTokenClient({
+                client_id: cfg.clientId, scope: G_SCOPE,
+                callback: function (r) {
+                    if (!r || !r.access_token) { gbtn.disabled = false; err.textContent = 'Google no dio acceso.'; return; }
+                    fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + r.access_token } })
+                        .then(function (x) { return x.json(); })
+                        .then(function (info) {
+                            var u = findByEmail(info && info.email);
+                            gbtn.disabled = false;
+                            if (!u) {
+                                track('studio360-login-failed', { google: 'si' });
+                                err.textContent = 'La cuenta ' + (info && info.email || '') + ' no tiene acceso al Studio. Pedile a Martín que la agregue.';
+                                return;
+                            }
+                            try {
+                                localStorage.setItem('mjv_gEmail', info.email);
+                                sessionStorage.setItem('mjv_gtok', JSON.stringify({ t: r.access_token, exp: Date.now() + ((+r.expires_in || 3600) - 60) * 1000 }));
+                            } catch (e) {}
+                            saveSession(u, remember);
+                            track('studio360-login', { user: u.user, google: 'si' });
+                            startStudio(u);
+                        })
+                        .catch(function () { gbtn.disabled = false; err.textContent = 'No se pudo verificar la cuenta de Google.'; });
+                },
+                error_callback: function () { gbtn.disabled = false; }
+            });
+            client.requestAccessToken(hint ? { prompt: '', login_hint: hint } : { prompt: 'select_account' });
+        }).catch(function () { gbtn.disabled = false; err.textContent = 'No se pudo abrir Google. Revisá la conexión.'; });
+    }
+
     function hex(buf) {
         return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
     }
@@ -101,6 +156,12 @@
         var passEl = document.getElementById('gatePassInput');
         var remEl = document.getElementById('gateRemember');
         var fails = 0;
+        var gbtn = document.getElementById('gateGoogle');
+        if (gbtn && window.MJV_GOOGLE && window.MJV_GOOGLE.clientId && (window.STUDIO_USERS || []).some(function (u) { return u.email; })) {
+            gbtn.style.display = '';
+            document.getElementById('gateOr').style.display = '';
+            gbtn.addEventListener('click', function () { googleLogin(remEl.checked, err, gbtn); });
+        }
         setTimeout(function () { userEl.focus(); }, 50);
         form.addEventListener('submit', function (e) {
             e.preventDefault();

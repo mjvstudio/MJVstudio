@@ -2863,7 +2863,7 @@ body.readonly #bpAddLevelBtn,
 body.readonly #commentDisplayClose,
 body.readonly #presentationBtn,
 body.readonly #setTransition,
-body.presentation #button-bar > :not(#fullscreenToggle):not(#sceneListToggle):not(#blueprintToggle):not(#infoGeneralBtn):not(#gyroBtn),
+body.presentation #button-bar > :not(#fullscreenToggle):not(#sceneListToggle):not(#blueprintToggle):not(#infoGeneralBtn):not(#gyroBtn):not(#tourBtn),
 body.presentation .btn-separator,
 body.presentation #addInfoBtn,
 body.presentation #infoStyleBtn,
@@ -3278,7 +3278,6 @@ body.gdrive #fileMenu .drive-item { display: flex; }
 }
 #barTip.down .bt-label { transform: translate(var(--shift), -5px); }
 #barTip.show .bt-label { opacity: 1; transform: translate(var(--shift), 0); }
-@media (hover: none) { #barTip { display: none; } }
 
 /* ---------- v1.5.4: VISTA DE LA ESCENA = 3 BOTONES ---------- */
 #yawLimitPanel.enabled { display: flex !important; }
@@ -3361,3 +3360,62 @@ body.presentation #driveUpdateBtn, body.readonly #driveUpdateBtn { display: none
 .add-opt:hover { background: linear-gradient(135deg, rgba(200,0,0,0.9), rgba(130,0,0,0.85)); border-color: rgba(255,120,120,.6); }
 .add-opt:active { transform: scale(.97); }
 .add-opt svg { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- v1.7.0: QUIÉN ESTÁ EN EL PROYECTO / MODO SOLO RENDERS ---------- */
+#presenceBar { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; pointer-events: auto; flex-wrap: wrap; }
+#presenceBar .pr-who { color: #ffd27a; }
+#presenceBar .pr-mode { color: #fff; background: rgba(200,0,0,.75); }
+#presenceBar .pr-btn {
+    border: 0; border-radius: 12px; padding: 4px 10px; cursor: pointer; color: #fff; font: 600 12px/1.2 'Segoe UI', system-ui, sans-serif;
+    background: linear-gradient(135deg, rgba(200,0,0,0.95), rgba(130,0,0,0.9)); box-shadow: 0 3px 10px rgba(0,0,0,.3);
+}
+#presenceBar .pr-btn--ghost { background: rgba(0,0,0,.5); }
+body.renders-only #cloudBar { display: flex !important; }
+
+/* v1.7.1: aviso de versión nueva */
+#newVersionBar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2000002; display: flex; align-items: center; gap: 12px;
+    padding: 8px 8px 8px 16px; border-radius: 14px; background: rgba(15,15,15,.85); backdrop-filter: blur(10px); color: #fff;
+    font: 600 13px/1.2 'Segoe UI', system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: nvIn .3s ease-out;
+}
+#newVersionBar button { border: 0; border-radius: 10px; padding: 7px 14px; cursor: pointer; color: #fff; font-weight: 700;
+    background: linear-gradient(135deg, rgba(200,0,0,0.97), rgba(130,0,0,0.9)); }
+@keyframes nvIn { from { opacity: 0; transform: translate(-50%, -10px); } }
+
+/* v1.7.2: pista para el cliente */
+#dragHint {
+    position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 99999; pointer-events: none;
+    display: flex; align-items: center; gap: 14px; padding: 12px 18px 12px 14px; border-radius: 16px;
+    background: rgba(12,12,12,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #fff;
+    font: 13px/1.35 'Segoe UI', system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: dhIn .4s ease-out;
+    transition: opacity .35s, transform .35s;
+}
+#dragHint.out { opacity: 0; transform: translate(-50%, 10px); }
+#dragHint .dh-text { display: flex; flex-direction: column; }
+#dragHint .dh-text b { font-size: 14px; }
+#dragHint .dh-text span { opacity: .75; }
+#dragHint .dh-hand { width: 34px; height: 34px; animation: dhSwipe 1.8s ease-in-out infinite; }
+#dragHint .dh-hand svg { width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes dhSwipe { 0%, 100% { transform: translateX(-8px) rotate(-8deg); } 50% { transform: translateX(8px) rotate(8deg); } }
+@keyframes dhIn { from { opacity: 0; transform: translate(-50%, 12px); } }
+
+/* v1.7.2: plano chico en el celular (para quien mira el recorrido) */
+#bpExpandBtn { display: none; }
+@media (max-width: 600px) {
+    body.readonly #blueprintContainer.enabled:not(.bp-big) { top: 64px; right: 10px; transform: none; width: 50vw; max-width: 50vw; }
+    body.readonly #blueprintContainer.bp-big.enabled { right: 5vw; width: 90vw; max-width: 90vw; }
+    body.readonly #bpExpandBtn {
+        display: flex; position: absolute; z-index: 40; width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0;
+        align-items: center; justify-content: center; cursor: pointer; background: rgba(12,12,12,.78); box-shadow: 0 3px 10px rgba(0,0,0,.4);
+    }
+    body.readonly #bpExpandBtn svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+}
+
+/* v1.7.3: mantener apretado en táctil no selecciona texto */
+.bar-btn, .file-item, .view-btn, #driveUpdateBtn { -webkit-touch-callout: none; user-select: none; }
+#settingsPanel .drive-card { display: none; }
+body.drive-linked #settingsPanel .drive-card { display: block; }
+
+/* v1.7.4: recorrido guiado */
+#tourBtn svg { width: 24px; height: 24px; fill: #fff; }
+#tourBtn.enabled { background: linear-gradient(135deg, rgba(0,160,80,1), rgba(0,110,55,0.98)); }
