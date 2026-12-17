@@ -1,20 +1,4 @@
-/* ==========================================
-   HOTSPOT EDITOR: PANEL DE COORDENADAS Y MARCADOR TEMPORAL
-   ========================================== */
-#coord-editor-panel {
-    user-select: none;
-    font-family: 'Segoe UI', monospace;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
-}
-
-#coord-editor-panel input {
-    font-family: monospace;
-}
-
-#coord-editor-panel input:focus {
-    outline: none;
-    border-color: #ffaa00;
-}
+/
 
 /* Marcador temporal (ahora usa la imagen link.png) */
 .temp-marker {

@@ -780,42 +780,11 @@ body {
     accent-color: #44ccff;
 
     cursor: pointer;
-}
-
-
-/* ==========================================
-   SELECT
-========================================== */
-
-#bpLevelSelect {
-
-    width: 100%;
-
-    padding: 10px 12px;
-
-    border: none;
-
-    border-radius: 12px;
-
-    outline: none;
-
-    color: white;
-
-    background:
-        rgba(255,255,255,0.08);
-
-    font-size: 14px;
-
-    backdrop-filter: blur(6px);
-}
-
-
-/* ==========================================
+}/* ==========================================
    HOVER
 ========================================== */
 
-#blueprintControls input:hover,
-#bpLevelSelect:hover {
+#blueprintControls input:hover {
 
     filter: brightness(1.08);
 }
@@ -1776,60 +1745,6 @@ body {
 
 .blueprint-dot:active {
     cursor: grabbing;
-}
-
-
-/* ==========================================
-   HANDLE ROTACIÓN BLUEPRINT
-========================================== */
-
-#blueprintRotateHandle {
-    position: absolute;
-
-    width: 18px;
-    height: 18px;
-
-    top: -12px;
-    right: -12px;
-
-    z-index: 999;
-
-    border-radius: 50%;
-
-    background: #44ccff;
-
-    border: 2px solid white;
-
-    box-shadow:
-        0 0 12px rgba(68,204,255,0.9);
-
-    cursor: grab;
-
-    opacity: 0;
-
-    pointer-events: auto;
-
-    transition:
-        opacity 0.15s ease,
-        transform 0.15s ease;
-}
-
-
-/* HOVER */
-
-.blueprint-dot:hover #blueprintRotateHandle {
-    opacity: 1;
-
-    transform: scale(1.08);
-}
-
-
-/* DRAG */
-
-#blueprintRotateHandle:active {
-    cursor: grabbing;
-
-    transform: scale(1.15);
 }
 
     #infoTextContainer {
@@ -2938,7 +2853,6 @@ body.presentation:not(.readonly) #exitPresentationBtn { display: flex; }
 #emptyState .empty-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 #emptyState .empty-actions .pm-btn { width: 100%; font-size: 15px; padding: 13px; border: 0; cursor: pointer; font-family: inherit; }
 #emptyState .empty-note { margin-top: 12px !important; font-size: 12px !important; color: rgba(255,255,255,0.5) !important; }
-body.readonly #driveBtn, body.presentation #driveBtn { display: none !important; }
 
 /* ==========================================
    LISTA DE ESCENAS: X para eliminar, nombre completo y opciones siempre visibles
@@ -3043,8 +2957,6 @@ body.local #cloudProjectsSection { display: block; }
 #yawLimitPanel .yl-marks .pm-btn { flex: 1; border: 0; font: inherit; font-size: 13px; padding: 10px 6px; }
 #yawLimitPanel .yl-marks .pm-btn.done { background: rgba(0,140,60,0.85); color: #fff; }
 #yawLimitPanel .yl-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12.5px; }
-#yawLimitClear { border: 0; border-radius: 8px; padding: 6px 10px; background: rgba(255,255,255,0.12); color: #fff; cursor: pointer; }
-#yawLimitClear:hover { background: rgba(200,0,0,0.85); }
 body.presentation #yawLimitPanel, body.readonly #yawLimitPanel, body.readonly #yawLimitBtn { display: none !important; }
 @media (max-width: 600px) { #yawLimitPanel { bottom: 176px; right: 10px; max-width: calc(100vw - 20px); } }
 
@@ -3216,11 +3128,6 @@ body.viewer #waBtn.on, body.presentation #waBtn.on { display: flex; }
 #variantBar.on { display: flex; }
 #variantBar button { border: 0; border-radius: 20px; padding: 8px 16px; background: transparent; color: rgba(255,255,255,.85); font: 600 13px 'Segoe UI', sans-serif; white-space: nowrap; cursor: pointer; }
 #variantBar button.active { background: #c00000; color: #fff; }
-#variantList { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-#variantList li { display: flex; gap: 6px; align-items: center; }
-#variantList input { flex: 1; min-width: 0; padding: 7px 10px; font-size: 13px; }
-#variantList button { flex: 0 0 auto; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; cursor: pointer; font-size: 15px; }
-#variantList button.active { background: #c00000; }
 @media (max-width: 600px) { #variantBar { top: 88px; max-width: calc(100vw - 20px); } }
 
 /* ---------- v1.5: GOOGLE DRIVE ---------- */

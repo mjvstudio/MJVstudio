@@ -20,7 +20,6 @@ import {
     isSceneAligned
 } from './blueprint.js';
 
-import * as Cloud from './cloud.js';
 import * as Drive from './drive.js';
 import * as Local from './local.js';
 import { alignPlans } from './plan-align.js';
@@ -45,7 +44,6 @@ const WF = {
 let scene, camera, renderer;
 let currentSceneIndex = 0;
 let projectData = null;
-const PLANTA_URL = 'project/planta.png';
 
 let cameraYaw = 0;
 let cameraPitch = 0;
@@ -71,7 +69,6 @@ const sceneImageBlobs = {};
 const blobUrlCache = new Map();   // blob -> objectURL (evita crear URLs nuevas en cada carga)
 
 // Proyecto en la nube actualmente abierto
-let currentProjectId = null;
 let readOnly = false;
 
 // ==========================================
@@ -88,34 +85,24 @@ function clearBlobs() {
     blobUrlCache.clear();
 }
 function hasImage(path) {
-    return !!(sceneImageBlobs[path] || (projectData && projectData.assetMap && projectData.assetMap[path]));
+    return !!sceneImageBlobs[path];
 }
 // En el visor para clientes los archivos del recorrido están en recorridos/<nombre>/
 const SERVER_BASE = window.PROJECT_BASE || '';
 export function resolveUrl(path) {
     if (sceneImageBlobs[path]) return blobURL(sceneImageBlobs[path]);
-    const id = projectData && projectData.assetMap && projectData.assetMap[path];
-    if (id) return Cloud.assetUrl(id);
     return SERVER_BASE + path;
 }
 window.resolveUrl = resolveUrl;
 
-// Guarda una imagen del proyecto: la muestra al instante desde memoria y,
-// si estamos online, la sube a la nube y anota su id en projectData.assetMap.
-async function storeImage(path, blob, { keepPng = false } = {}) {
-    if (!Cloud.isCloud()) { sceneImageBlobs[path] = blob; return path; }
-    const r = await Cloud.uploadImage(blob, { keepPng });
-    let finalPath = path;
-    if (!keepPng && r.type === 'image/jpeg') finalPath = path.replace(/\.(png|jpeg|webp|jpg)$/i, '.jpg');
-    if (!projectData.assetMap) projectData.assetMap = {};
-    projectData.assetMap[finalPath] = r.id;
-    sceneImageBlobs[finalPath] = blob;
-    return finalPath;
+// Guarda una imagen del proyecto en memoria (después se guarda en el navegador y en Drive)
+async function storeImage(path, blob) {
+    sceneImageBlobs[path] = blob;
+    return path;
 }
 // Borra referencias anteriores de las caras de una escena (al reemplazarla)
 function forgetScenePaths(base) {
     for (const key of Object.keys(sceneImageBlobs)) if (key.startsWith(base)) delete sceneImageBlobs[key];
-    if (projectData.assetMap) for (const key of Object.keys(projectData.assetMap)) if (key.startsWith(base)) delete projectData.assetMap[key];
 }
 
 // localStorage puede no estar disponible (ventana privada, vista previa): nunca romper por eso
@@ -187,7 +174,6 @@ const wireframeToggle = document.getElementById('wireframeToggle');
 const infoTextContainer = document.getElementById('infoTextContainer');
 const infoTextContent = document.getElementById('infoTextContent');
 const infoModal = document.getElementById('infoModal');
-const infoModalBody = document.querySelector('.info-modal-body');
 const infoModalClose = document.querySelector('.info-modal-close');
 
 // ==========================================
@@ -212,10 +198,6 @@ function saveToLocalStorage() {
     recordHistory();
     if (projectData.drive?.autosync) driveDirty = true;
     lastLocalEdit = Date.now();
-    if (Cloud.isCloud()) {
-        Cloud.scheduleProjectSave(currentProjectId, projectData);
-        return;
-    }
     dirtySinceExport = true;
     if (window.STUDIO_WEB) { scheduleLocalSave(); return; }
     if (!store.set('mjv_projectData', JSON.stringify(projectData))) {
@@ -233,7 +215,7 @@ let localStale = false;       // el mismo proyecto se cambió en otra pestaña
 let localTimer = null;
 let localChain = Promise.resolve();
 let localChannel = null;
-const localOn = () => !!window.STUDIO_WEB && !Cloud.isCloud() && Local.isReady();
+const localOn = () => !!window.STUDIO_WEB && Local.isReady();
 
 function setLocalStatus(state, text) {
     const el = document.getElementById('saveStatus');
@@ -307,7 +289,7 @@ function startEmptyLocalProject(name) {
 }
 
 async function initLocalSave() {
-    if (!window.STUDIO_WEB || Cloud.isCloud() || !await Local.initLocal()) return;
+    if (!window.STUDIO_WEB || !await Local.initLocal()) return;
     document.body.classList.add('local');
     navigator.storage?.persist?.().catch(() => {});
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushLocalSave(); });
@@ -890,7 +872,7 @@ function normalizeProject(p) {
     });
     if (!p.levelScales) p.levelScales = {};
     if (!p.levels) p.levels = [];
-    if (!p.assetMap) p.assetMap = {};
+    delete p.assetMap;   // de la versión en la nube que ya no se usa
     if (!p.settings) p.settings = {};
     if (!p.settings.transition) p.settings.transition = 'zoom';
     if (!p.settings.transitionMs) p.settings.transitionMs = 900;
@@ -918,7 +900,6 @@ function loadFromLocalStorage() {
     return false;
 }
 
-function restoreOriginalData() {} // legacy, no longer used
 
 // ==========================================
 // BLOQUE 5: INICIALIZACIÓN THREE.JS Y CONTROL DE CÁMARA
@@ -1564,50 +1545,6 @@ async function switchVariant(key) {
         if (window.STUDIO_VIEWER) track('recorrido-version', { escena: s.name || s.id, version: s.variants.find(v => v.key === key)?.name || key });
     } finally { switchingVariant = false; }
 }
-// Lista editable en el panel "Vista"
-function renderVariantList() {
-    const ul = document.getElementById('variantList');
-    const s = projectData?.scenes?.[currentSceneIndex];
-    if (!ul || !s) return;
-    ul.innerHTML = '';
-    const list = s.variants?.length ? s.variants : [{ key: '1', name: 'Principal' }];
-    list.forEach(v => {
-        const li = document.createElement('li');
-        const inp = document.createElement('input');
-        inp.type = 'text';
-        inp.className = 'pm-input';
-        inp.value = v.name || '';
-        inp.placeholder = v.key === '1' ? 'Principal' : `Versión ${v.key}`;
-        inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
-        inp.addEventListener('change', () => {
-            if (!s.variants?.length) s.variants = [{ key: '1', name: 'Principal' }];
-            const t = s.variants.find(x => x.key === v.key);
-            if (t) t.name = inp.value.trim() || inp.placeholder;
-            saveToLocalStorage();
-            renderVariantBar();
-        });
-        const see = document.createElement('button');
-        see.type = 'button'; see.textContent = '👁'; see.title = 'Ver esta versión';
-        see.classList.toggle('active', activeVariant(s) === v.key);
-        see.addEventListener('click', () => switchVariant(v.key));
-        li.append(see, inp);
-        if (v.key !== '1') {
-            const del = document.createElement('button');
-            del.type = 'button'; del.textContent = '×'; del.title = 'Quitar esta versión';
-            del.addEventListener('click', async () => {
-                if (!await uiAsk({ title: 'Quitar versión', text: `Se quita "${v.name || v.key}" de este espacio.`, okLabel: 'Quitar', danger: true })) return;
-                if (activeVariant(s) === v.key) await switchVariant('1');
-                s.variants = s.variants.filter(x => x.key !== v.key);
-                if (s.variants.length < 2) delete s.variants;
-                forgetScenePaths(`project/${s.id}/${v.key}/`);
-                saveToLocalStorage();
-                renderVariantBar(); renderVariantList();
-            });
-            li.appendChild(del);
-        }
-        ul.appendChild(li);
-    });
-}
 async function addVariantFromFile(file) {
     const s = projectData.scenes[currentSceneIndex];
     if (!s || readOnly) return;
@@ -1624,7 +1561,7 @@ async function addVariantFromFile(file) {
         saveToLocalStorage();
         showMessage('Versión añadida ✓', 2500);
         await switchVariant(key);
-        renderVariantBar(); renderVariantList();
+        renderVariantBar();
     } catch (e) { console.error(e); showMessage(uploadErrorText(e), 4000); }
 }
 
@@ -1640,18 +1577,6 @@ function prefetchNeighbors(sceneData) {
 // ==========================================
 // TRANSICIONES ENTRE ESCENAS
 // ==========================================
-const easeInOut = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-function tween(ms, fn) {
-    return new Promise(res => {
-        const t0 = performance.now();
-        const step = (now) => {
-            const t = Math.min(1, (now - t0) / ms);
-            fn(easeInOut(t));
-            if (t < 1) requestAnimationFrame(step); else res();
-        };
-        requestAnimationFrame(step);
-    });
-}
 function shortestAngle(from, to) {
     let d = (to - from) % (Math.PI * 2);
     if (d > Math.PI) d -= Math.PI * 2;
@@ -2435,7 +2360,7 @@ async function confirmReplaceScene() {
         let i = 0;
         for (const [face, file] of Object.entries(faceBlobs)) {
             const ext = (file.name ? file.name.split('.').pop() : 'jpg').toLowerCase();
-            statusEl.textContent = Cloud.isCloud() ? `Subiendo ${face} (${i + 1}/6)...` : 'Guardando imágenes...';
+            statusEl.textContent = 'Guardando imágenes...';
             await storeImage(`${base}${face}.${ext}`, file);
             fillEl.style.width = `${50 + (++i / 6) * 45}%`;
         }
@@ -2685,9 +2610,6 @@ async function filesFromDrop(dt) {
 }
 
 // ---------- Google Drive (link de Claude) ----------
-function fmtDay(iso) {
-    try { return new Date(iso).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' }); } catch (e) { return ''; }
-}
 
 // Sube/añade imágenes de planos al proyecto (sin duplicar nombres)
 async function addLevelFiles(files, statusEl) {
@@ -2776,7 +2698,6 @@ async function replaceLevelFile(file, levelIndex) {
         const finalName = path.split('/').pop();
         if (finalName !== oldName) {
             delete sceneImageBlobs[`project/niveles/${oldName}`];
-            if (projectData.assetMap) delete projectData.assetMap[`project/niveles/${oldName}`];
         }
         projectData.levels[L] = finalName;
         loadLevelAspects();
@@ -3221,7 +3142,6 @@ async function confirmAddScenes() {
             let fi = 0;
             for (const [face, file] of Object.entries(faceBlobs)) {
                 const ext = (file.name ? file.name.split('.').pop() : 'jpg').toLowerCase();
-                if (Cloud.isCloud()) statusEl.textContent = `Subiendo "${sc.name}" (${i + 1}/${toAdd.length}) · ${++fi}/6`;
                 await storeImage(`${base}${face}.${ext}`, file);
             }
             sc.finalId = sceneId;
@@ -3249,8 +3169,6 @@ async function confirmAddScenes() {
             showMessage(`Error con "${sc.name}": ${uploadErrorText(err)}`, 4000);
             if (err && err.code === 'quota_or_state') break;
         }
-        // Guardar a medida que avanza: si se corta la subida no se pierde lo ya subido
-        if (Cloud.isCloud()) saveToLocalStorage();
     }
 
     let levelsAdded = 0;
@@ -3351,7 +3269,6 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
     const addPath = async (path) => {
         if (added.has(path)) return true;
         if (sceneImageBlobs[path]) { zip.file(prefix + path, sceneImageBlobs[path]); added.add(path); return true; }
-        if (!hasImage(path) && Cloud.isCloud()) return false;
         try {
             const r = await fetch(resolveUrl(path));
             if (r.ok) { zip.file(prefix + path, await r.blob()); added.add(path); return true; }
@@ -3379,14 +3296,12 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
                 }
             }
         }
-        if (!Cloud.isCloud()) {
-            try { const r = await fetch(`project/${s.id}/info.txt`); if (r.ok) zip.file(`${prefix}project/${s.id}/info.txt`, await r.text()); } catch(e) {}
-        }
+        try { const r = await fetch(`project/${s.id}/info.txt`); if (r.ok) zip.file(`${prefix}project/${s.id}/info.txt`, await r.text()); } catch(e) {}
     }
 
     // Planos / niveles
     for (const level of (projectData.levels || [])) await addPath(`project/niveles/${level}`);
-    if (!Cloud.isCloud()) await addPath('project/planta.png');
+    await addPath('project/planta.png');
 
     // data.js sin el mapa de la nube (es interno de esta instalación)
     const exportData = JSON.parse(JSON.stringify(projectData));
@@ -3427,7 +3342,7 @@ async function exportProjectAsZip({ prefix = '', filename: forcedName = null, do
 let dirtySinceExport = false;
 // Versión web: avisar antes de cerrar si hay cambios sin exportar (no quedan guardados en el servidor)
 window.addEventListener('beforeunload', (e) => {
-    if (!window.STUDIO_WEB || Cloud.isCloud()) return;
+    if (!window.STUDIO_WEB) return;
     if (localOn() ? !localPending : !dirtySinceExport) return;   // ya está guardado en el navegador
     e.preventDefault();
     e.returnValue = '';
@@ -3473,8 +3388,7 @@ async function loadProjectFromZip(file) {
         await flushLocalSave();
         if (localOn() && localPending) throw new Error('El proyecto actual no se pudo guardar');
         localPaused = true;
-        projectData = newData;           // storeImage escribe en el assetMap del proyecto nuevo
-        projectData.assetMap = {};
+        projectData = newData;
         clearBlobs();
 
         const imageFiles = Object.keys(zip.files)
@@ -3486,7 +3400,7 @@ async function loadProjectFromZip(file) {
                 if (!rel.startsWith('project/')) continue;
                 const blob = await zip.file(imgPath).async('blob');
                 const typed = blob.type ? blob : new Blob([blob], { type: /\.png$/i.test(rel) ? 'image/png' : 'image/jpeg' });
-                statusEl.textContent = Cloud.isCloud() ? `Subiendo imágenes ${loaded + 1}/${imageFiles.length}...` : 'Cargando imágenes...';
+                statusEl.textContent = 'Cargando imágenes...';
                 const isLevel = rel.startsWith('project/niveles/');
                 const finalPath = await storeImage(rel, typed, { keepPng: isLevel });
                 if (isLevel && finalPath !== rel) {
@@ -3507,12 +3421,10 @@ async function loadProjectFromZip(file) {
         fillEl.style.width = '95%';
         statusEl.textContent = 'Inicializando visor...';
 
-        if (Cloud.isCloud()) currentProjectId = Cloud.newProjectId();
         localPid = null;   // un ZIP entra como proyecto nuevo: no pisa los guardados
         localPaused = localStale = false;
         applyProject(projectData, 0);
         saveToLocalStorage();
-        if (Cloud.isCloud()) { await Cloud.flushProjectSave(); Cloud.watchProject(currentProjectId, onRemoteProjectChange); }
 
         dirtySinceExport = false;   // recién cargado: no hay nada nuevo que exportar
         fillEl.style.width = '100%';
@@ -3532,202 +3444,7 @@ async function loadProjectFromZip(file) {
 }
 
 // ---- AÑADIR ESCENA ----
-let addSceneType = 'cubemap';
-let cubemapFiles = {};   // { right: File, left: File, ... }
-let equirectFileObj = null;
-
 const FACE_NAMES = ['right','left','up','down','front','back'];
-
-function openAddSceneModal() {
-    document.getElementById('addSceneModal').classList.add('open');
-    document.getElementById('newSceneName').value = '';
-    document.getElementById('addSceneProgress').style.display = 'none';
-    cubemapFiles = {};
-    equirectFileObj = null;
-    document.getElementById('cubemapFileList').innerHTML = '';
-    document.getElementById('cubemapMapping').style.display = 'none';
-    document.getElementById('equirectPreview').style.display = 'none';
-    setAddSceneType('cubemap');
-}
-function closeAddSceneModal() {
-    document.getElementById('addSceneModal').classList.remove('open');
-}
-
-function setAddSceneType(type) {
-    addSceneType = type;
-    document.querySelectorAll('.pm-type-btn').forEach(b => b.classList.toggle('active', b.dataset.type === type));
-    document.getElementById('cubemapZone').style.display   = type === 'cubemap'  ? '' : 'none';
-    document.getElementById('equirectZone').style.display  = type === 'equirect' ? '' : 'none';
-}
-
-function detectFaceFromFilename(filename) {
-    const n = filename.toLowerCase().replace(/\.(jpg|jpeg|png|webp)$/, '');
-    if (/right|_r$|_px/.test(n)) return 'right';
-    if (/left|_l$|_nx/.test(n))  return 'left';
-    if (/up|top|_u$|_py/.test(n)) return 'up';
-    if (/down|bottom|_d$|_ny/.test(n)) return 'down';
-    if (/front|_f$|_pz/.test(n)) return 'front';
-    if (/back|rear|_b$|_nz/.test(n)) return 'back';
-    return null;
-}
-
-function renderCubemapFileList(files) {
-    const listEl = document.getElementById('cubemapFileList');
-    const mappingEl = document.getElementById('cubemapMapping');
-    const rowsEl = document.getElementById('cubemapMappingRows');
-    listEl.innerHTML = '';
-    rowsEl.innerHTML = '';
-
-    // Auto-detect faces
-    const assigned = {};
-    for (const f of files) {
-        const face = detectFaceFromFilename(f.name);
-        if (face && !assigned[face]) assigned[face] = f;
-    }
-    // For undetected, assign in order
-    let unassigned = files.filter(f => !Object.values(assigned).includes(f));
-    for (const face of FACE_NAMES) {
-        if (!assigned[face] && unassigned.length) assigned[face] = unassigned.shift();
-    }
-    cubemapFiles = assigned;
-
-    // Chips
-    for (const f of files) {
-        const chip = document.createElement('div');
-        const face = Object.keys(assigned).find(k => assigned[k] === f);
-        chip.className = `pm-file-chip ${face ? 'ok' : 'warn'}`;
-        chip.textContent = `${face ? face + ': ' : ''}${f.name}`;
-        listEl.appendChild(chip);
-    }
-
-    // Mapping selects
-    mappingEl.style.display = '';
-    for (const face of FACE_NAMES) {
-        const row = document.createElement('div');
-        row.className = 'pm-mapping-row';
-        const label = document.createElement('div');
-        label.className = 'pm-mapping-face';
-        label.textContent = face;
-        const sel = document.createElement('select');
-        sel.className = 'pm-mapping-select';
-        sel.dataset.face = face;
-        const none = document.createElement('option');
-        none.value = ''; none.textContent = '— sin asignar —';
-        sel.appendChild(none);
-        for (const f of files) {
-            const opt = document.createElement('option');
-            opt.value = f.name; opt.textContent = f.name;
-            if (assigned[face] && assigned[face].name === f.name) opt.selected = true;
-            sel.appendChild(opt);
-        }
-        sel.addEventListener('change', () => {
-            const f = files.find(x => x.name === sel.value);
-            cubemapFiles[face] = f || null;
-        });
-        row.appendChild(label);
-        row.appendChild(sel);
-        rowsEl.appendChild(row);
-    }
-}
-
-function renderEquirectPreview(file) {
-    equirectFileObj = file;
-    const url = URL.createObjectURL(file);
-    const img = document.getElementById('equirectPreviewImg');
-    const info = document.getElementById('equirectInfo');
-    img.src = url;
-    img.onload = () => {
-        const ratio = img.naturalWidth / img.naturalHeight;
-        const ok = Math.abs(ratio - 2) < 0.15;
-        info.textContent = `${img.naturalWidth} × ${img.naturalHeight}px — proporción ${ratio.toFixed(2)}:1 ${ok ? '✓ correcta' : '⚠ se esperaba 2:1'}`;
-        info.style.color = ok ? '#88ffaa' : '#ffcc66';
-    };
-    document.getElementById('equirectPreview').style.display = '';
-}
-
-async function confirmAddScene() {
-    const nameInput = document.getElementById('newSceneName').value.trim();
-    if (!nameInput) { showMessage('Ingresá un nombre para la escena', 2000); return; }
-
-    if (addSceneType === 'cubemap') {
-        const missing = FACE_NAMES.filter(f => !cubemapFiles[f]);
-        if (missing.length > 0) { showMessage(`Faltan caras: ${missing.join(', ')}`, 3000); return; }
-    } else {
-        if (!equirectFileObj) { showMessage('Seleccioná una imagen equirectangular', 2000); return; }
-    }
-
-    const progressEl = document.getElementById('addSceneProgress');
-    const fillEl = document.getElementById('addSceneProgressFill');
-    const statusEl = document.getElementById('addSceneStatus');
-    progressEl.style.display = '';
-    fillEl.style.width = '10%';
-
-    // Generar ID único
-    const existingIds = projectData.scenes.map(s => s.id);
-    let n = projectData.scenes.length + 1;
-    while (existingIds.includes(`escena${n}`)) n++;
-    const sceneId = `escena${n}`;
-    const base = `project/${sceneId}/1/`;
-
-    try {
-        if (addSceneType === 'cubemap') {
-            statusEl.textContent = 'Guardando imágenes...';
-            let i = 0;
-            for (const face of FACE_NAMES) {
-                const file = cubemapFiles[face];
-                const ext = file.name.split('.').pop().toLowerCase();
-                sceneImageBlobs[`${base}${face}.${ext}`] = file;
-                i++;
-                fillEl.style.width = `${10 + (i / 6) * 70}%`;
-            }
-        } else {
-            statusEl.textContent = 'Procesando equirectangular...';
-            fillEl.style.width = '40%';
-            // Convertir equirectangular a cubemap usando Three.js
-            const faces = await equirectToCubemap(equirectFileObj, (p) => {
-                fillEl.style.width = `${40 + p * 50}%`;
-            });
-            for (const [face, blob] of Object.entries(faces)) {
-                sceneImageBlobs[`${base}${face}.jpg`] = blob;
-            }
-        }
-
-        fillEl.style.width = '90%';
-        statusEl.textContent = 'Añadiendo escena...';
-
-        // Añadir escena a projectData
-        const newScene = {
-            id: sceneId,
-            name: nameInput,
-            initialViewParameters: { yaw: 0, pitch: 0, fov: 1.2 },
-            planPosition: { x: 0.5, y: 0.5 },
-            planOrientation: 0,
-            level: 0,
-            linkHotspots: [],
-            infoHotspots: []
-        };
-        projectData.scenes.push(newScene);
-        window.projectData = projectData;
-        saveToLocalStorage();
-        populateSceneList();
-
-        fillEl.style.width = '100%';
-        statusEl.textContent = '¡Escena añadida!';
-
-        setTimeout(() => {
-            closeAddSceneModal();
-            // Ir a la nueva escena
-            currentSceneIndex = projectData.scenes.length - 1;
-            loadScene(currentSceneIndex);
-            showMessage(`Escena "${nameInput}" añadida ✓`, 3000);
-        }, 400);
-
-    } catch(err) {
-        console.error(err);
-        showMessage('Error al procesar las imágenes', 4000);
-        progressEl.style.display = 'none';
-    }
-}
 
 // Convierte una equirectangular a las 6 caras del cubemap (CPU, sin WebGL extra).
 // Convención: el centro de la imagen queda al frente de la vista inicial (yaw 0)
@@ -4130,9 +3847,7 @@ function initCommentSystem() {
 function parseDataJs(text) {
     const m = text.match(/APP_DATA\s*=\s*([\s\S]*?);?\s*$/);
     if (m) { try { return JSON.parse(m[1].trim().replace(/;$/, '')); } catch (e) {} }
-    // data.js escrito a mano (no es JSON estricto). Solo en modo local:
-    // en la nube no se ejecuta código que venga dentro de un archivo.
-    if (Cloud.isCloud()) return null;
+    // data.js escrito a mano (no es JSON estricto)
     try { return new Function(text + '; return APP_DATA;')(); } catch (e) { return null; }
 }
 
@@ -4160,49 +3875,9 @@ function applyProject(data, sceneIdx = 0) {
     syncSettingsPanel();
 }
 
-// Otro integrante guardó cambios en el mismo proyecto
 let lastLocalEdit = 0;
-function onRemoteProjectChange(data, byUid) {
-    if (Date.now() - lastLocalEdit < 4000 || transitioning) return; // no pisar lo que estás editando
-    const sceneId = projectData.scenes[currentSceneIndex]?.id;
-    const sameScene = data.scenes?.findIndex(s => s.id === sceneId);
-    projectData = normalizeProject(data);
-    window.projectData = projectData;
-    setBlueprintProjectData(projectData);
-    if (sameScene >= 0) currentSceneIndex = sameScene;
-    populateSceneList();
-    projectNameEl.textContent = projectData.name || 'Proyecto sin nombre';
-    renderHotspots();
-    updateDirectrices();
-    updateCommentDisplay(currentSceneIndex);
-    if (projectData.scenes[currentSceneIndex]) updateBlueprintFromScene(projectData.scenes[currentSceneIndex]);
-    Cloud.getProfileName(byUid).then(n => showMessage(`${n || 'Otro integrante'} actualizó el proyecto`, 2500));
-}
 
-async function openCloudProject(pid) {
-    showMessage('Abriendo proyecto...', 0);
-    const data = await Cloud.loadProject(pid);
-    if (!data) { showMessage('No se encontró el proyecto', 3000); return false; }
-    clearBlobs();
-    currentProjectId = pid;
-    Cloud.markSaved(data);
-    store.set('mjv_lastProject', pid);
-    applyProject(data, 0);
-    Cloud.watchProject(pid, onRemoteProjectChange);
-    showMessage(`Proyecto "${data.name || 'sin nombre'}" abierto`, 2000);
-    return true;
-}
-
-async function createCloudProject(name) {
-    clearBlobs();
-    currentProjectId = Cloud.newProjectId();
-    applyProject({ name: name || 'Proyecto nuevo', scenes: [], levels: [] }, 0);
-    saveToLocalStorage();
-    await Cloud.flushProjectSave();
-    Cloud.watchProject(currentProjectId, onRemoteProjectChange);
-}
-
-// ---------- Modal de proyectos en la nube ----------
+// ---------- Proyectos guardados en este navegador ----------
 function fmtDate(iso) {
     if (!iso) return '';
     const d = new Date(iso);
@@ -4213,78 +3888,41 @@ async function renderProjectList() {
     if (!list) return;
     list.innerHTML = '<p class="pm-hint" style="text-align:center">Cargando proyectos...</p>';
     let items = [];
-    const local = !Cloud.isCloud();
-    try { items = await (local ? Local : Cloud)[local ? 'list' : 'listProjects'](); } catch (e) { list.innerHTML = '<p class="pm-hint">No se pudo leer la lista</p>'; return; }
+    try { items = await Local.list(); } catch (e) { list.innerHTML = '<p class="pm-hint">No se pudo leer la lista</p>'; return; }
     if (!items.length) { list.innerHTML = '<p class="pm-hint" style="text-align:center">Todavía no hay proyectos guardados.</p>'; return; }
-    const names = {};
-    try {
-        const ids = [...new Set(items.map(i => i.updatedBy).filter(Boolean))];
-        await Promise.all(ids.map(async id => { names[id] = await Cloud.getProfileName(id); }));
-    } catch (e) {}
     list.innerHTML = '';
     items.forEach(it => {
         const row = document.createElement('div');
-        row.className = 'cloud-project-row' + (it.pid === (local ? localPid : currentProjectId) ? ' current' : '');
+        row.className = 'cloud-project-row' + (it.pid === localPid ? ' current' : '');
         const info = document.createElement('div');
         info.className = 'cloud-project-info';
         const t = document.createElement('div'); t.className = 'cloud-project-name'; t.textContent = it.name || 'Sin nombre';
         const m = document.createElement('div'); m.className = 'cloud-project-meta';
-        m.textContent = `${it.scenes} escena${it.scenes !== 1 ? 's' : ''} · ${fmtDate(it.updatedAt)}${names[it.updatedBy] ? ' · ' + names[it.updatedBy] : ''}`;
+        m.textContent = `${it.scenes} escena${it.scenes !== 1 ? 's' : ''} · ${fmtDate(it.updatedAt)}`;
         info.append(t, m);
         row.appendChild(info);
-        if (!readOnly && (local || Cloud.getMe()?.canEdit)) {
+        if (!readOnly) {
             const del = document.createElement('div');
             del.className = 'cloud-project-del'; del.textContent = '×'; del.title = 'Eliminar proyecto';
             del.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                const yes = await uiAsk({ title: 'Eliminar proyecto', text: local ? `Se elimina "${it.name}" de este navegador. No se puede deshacer.` : `Se elimina "${it.name}" para todo el equipo. No se puede deshacer.`, okLabel: 'Eliminar', danger: true });
+                const yes = await uiAsk({ title: 'Eliminar proyecto', text: `Se elimina "${it.name}" de este navegador. No se puede deshacer.`, okLabel: 'Eliminar', danger: true });
                 if (!yes) return;
-                if (local) {
-                    if (it.pid === localPid) startEmptyLocalProject('Proyecto nuevo');
-                    await localChain;
-                    await Local.remove(it.pid);
-                } else await Cloud.deleteProject(it.pid);
+                if (it.pid === localPid) startEmptyLocalProject('Proyecto nuevo');
+                await localChain;
+                await Local.remove(it.pid);
                 renderProjectList();
             });
             row.appendChild(del);
         }
         row.addEventListener('click', async () => {
-            if (local && it.pid === localPid) return closeLoadProjectModal();
-            if (await (local ? openLocalProject(it.pid) : openCloudProject(it.pid))) closeLoadProjectModal();
+            if (it.pid === localPid) return closeLoadProjectModal();
+            if (await openLocalProject(it.pid)) closeLoadProjectModal();
         });
         list.appendChild(row);
     });
 }
 
-// ---------- Panel de accesos (solo dueño / editores) ----------
-async function openAccessPanel() {
-    const modal = document.getElementById('accessModal');
-    const body = document.getElementById('accessList');
-    modal.classList.add('open');
-    body.innerHTML = '<p class="pm-hint" style="text-align:center">Cargando...</p>';
-    let rows = [];
-    try { rows = await Cloud.listAccess(); } catch (e) {}
-    if (!rows.length) { body.innerHTML = '<p class="pm-hint" style="text-align:center">Sin registros todavía.</p>'; return; }
-    body.innerHTML = '';
-    const table = document.createElement('table');
-    table.className = 'access-table';
-    table.innerHTML = '<thead><tr><th>Integrante</th><th>Último ingreso</th><th>Ingresos</th></tr></thead>';
-    const tb = document.createElement('tbody');
-    rows.forEach(r => {
-        const tr = document.createElement('tr');
-        const c1 = document.createElement('td');
-        const nm = document.createElement('div'); nm.textContent = r.name + (r.isMe ? ' (vos)' : '');
-        const em = document.createElement('div'); em.className = 'access-email'; em.textContent = r.email || '';
-        c1.append(nm, em);
-        const c2 = document.createElement('td'); c2.textContent = fmtDate(r.last);
-        const c3 = document.createElement('td'); c3.textContent = r.count || 1;
-        c3.title = (r.history || []).slice(-10).reverse().map(fmtDate).join('\n');
-        tr.append(c1, c2, c3);
-        tb.appendChild(tr);
-    });
-    table.appendChild(tb);
-    body.appendChild(table);
-}
 
 // ---------- Panel de ajustes del recorrido (transiciones) ----------
 function syncSettingsPanel() {
@@ -4482,21 +4120,14 @@ function setReadOnly(on) {
 // BLOQUE 13: INICIALIZACIÓN PRINCIPAL
 // ==========================================
 async function init() {
-    const cloud = await Cloud.initCloud();
     await Drive.initDrive();
     const params = new URLSearchParams(location.search);
 
-    if (cloud) {
-        document.body.classList.add('cloud');
-        if (!cloud.canWrite) setReadOnly(true);
-        projectData = normalizeProject({ name: 'MJV Studio', scenes: [], levels: [] });
-    } else {
-        if (!window.APP_DATA) { showMessage('Error: data.js no encontrado.', 10000); return; }
-        window.ORIGINAL_APP_DATA = JSON.parse(JSON.stringify(window.APP_DATA));
-        // En la web el último proyecto se recupera más abajo, con sus imágenes (initLocalSave)
-        if (window.STUDIO_WEB || !loadFromLocalStorage()) projectData = JSON.parse(JSON.stringify(window.APP_DATA));
-        normalizeProject(projectData);
-    }
+    if (!window.APP_DATA) { showMessage('Error: data.js no encontrado.', 10000); return; }
+    window.ORIGINAL_APP_DATA = JSON.parse(JSON.stringify(window.APP_DATA));
+    // En la web el último proyecto se recupera más abajo, con sus imágenes (initLocalSave)
+    if (window.STUDIO_WEB || !loadFromLocalStorage()) projectData = JSON.parse(JSON.stringify(window.APP_DATA));
+    normalizeProject(projectData);
     window.projectData = projectData;
     const bootName = document.querySelector('#bootScreen .boot-name');
     if (bootName && projectData.name) bootName.textContent = projectData.name;
@@ -4527,41 +4158,7 @@ async function init() {
     initYawLimitPanel();
     initExclusivePanels();
 
-    if (cloud) {
-        Cloud.onSaveStatus((st, msg) => {
-            const el = document.getElementById('saveStatus');
-            if (!el) return;
-            el.dataset.state = st;
-            el.textContent = st === 'saving' ? 'Guardando…' : st === 'pending' ? 'Cambios sin guardar' : st === 'saved' ? 'Guardado en la nube ✓' : (msg || 'Error al guardar');
-            if (st === 'error') showMessage(msg || 'Error al guardar', 4000);
-        });
-        window.addEventListener('beforeunload', () => Cloud.flushProjectSave());
-        Cloud.logAccess();
-        const me = Cloud.getMe();
-        const userBadge = document.getElementById('userBadge');
-        if (userBadge && me) {
-            userBadge.textContent = (me.name || 'Usuario') + (readOnly ? ' · solo lectura' : '');
-            userBadge.style.display = '';
-        }
-        if (me && (me.isOwner || me.canEdit)) {
-            const ab = document.getElementById('accessBtn');
-            if (ab) { ab.style.display = ''; ab.addEventListener('click', openAccessPanel); }
-        }
-        // Abrir el último proyecto usado (o el más reciente)
-        let opened = false;
-        const wanted = params.get('p') || store.get('mjv_lastProject');
-        try {
-            if (wanted) opened = await openCloudProject(wanted);
-            if (!opened) {
-                const list = await Cloud.listProjects();
-                if (list.length) opened = await openCloudProject(list[0].pid);
-            }
-        } catch (e) { console.warn(e); }
-        if (!opened) {
-            if (readOnly) loadScene(0);
-            else await createCloudProject('Proyecto nuevo');
-        }
-    } else {
+    {
         setBlueprintProjectData(projectData);
         await initLocalSave();
         const last = localOn() && store.get('mjv_lastLocalProject');
@@ -4654,14 +4251,6 @@ async function init() {
     // Nuevo proyecto
     document.getElementById('newProjectBtn')?.addEventListener('click', async () => {
         if (readOnly) return;
-        if (Cloud.isCloud()) {
-            const name = await uiAsk({ title: 'Proyecto nuevo', text: 'Nombre del proyecto:', input: 'Proyecto nuevo', okLabel: 'Crear' });
-            if (name === null) return;
-            await Cloud.flushProjectSave();
-            await createCloudProject(name.trim() || 'Proyecto nuevo');
-            showMessage('Proyecto creado · añadí escenas desde la lista', 3000);
-            return;
-        }
         if (localOn()) {
             const name = await uiAsk({ title: 'Proyecto nuevo', text: 'El proyecto actual queda guardado en este navegador. Nombre del nuevo:', input: 'Proyecto nuevo', okLabel: 'Crear' });
             if (name === null) return;
@@ -4682,16 +4271,11 @@ async function init() {
     // Cargar proyecto (nube) / ZIP
     document.getElementById('loadProjectBtn')?.addEventListener('click', () => {
         openLoadProjectModal();
-        if (Cloud.isCloud()) renderProjectList();
-        else if (localOn()) flushLocalSave().then(renderProjectList);
+        if (localOn()) flushLocalSave().then(renderProjectList);
     });
     document.getElementById('loadProjectModalClose')?.addEventListener('click', closeLoadProjectModal);
     document.getElementById('loadProjectModal')?.addEventListener('click', (e) => {
         if (e.target === document.getElementById('loadProjectModal')) closeLoadProjectModal();
-    });
-    document.getElementById('accessModalClose')?.addEventListener('click', () => document.getElementById('accessModal').classList.remove('open'));
-    document.getElementById('accessModal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'accessModal') e.target.classList.remove('open');
     });
     const loadDropZone = document.getElementById('loadDropZone');
     const loadFileInput = document.getElementById('loadProjectFile');
@@ -4800,7 +4384,6 @@ function applyInitialView(sceneData, view) {
 }
 
 function loadInfoText(sceneId) {
-    if (Cloud.isCloud()) { infoTextContent.textContent = 'No hay información adicional para esta escena.'; return; }
     fetch(`${SERVER_BASE}project/${sceneId}/info.txt`)
         .then(res => res.ok ? res.text() : null)
         .then(text => {

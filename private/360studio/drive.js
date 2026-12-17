@@ -20,8 +20,6 @@ export async function initDrive() {
     if (googleConfigured()) { mode = 'google'; return true; }
     return null;
 }
-export const driveReady = () => !!mode;
-export const driveMode = () => mode;
 export const googleSignedIn = () => !!gToken && Date.now() < gTokenExp;
 // La sesión de Google (1 hora) se recuerda en esta pestaña: al recargar no hay que volver a conectar
 function saveToken(t, exp) {
@@ -216,7 +214,6 @@ async function gFolder(name, parents, appProperties) {
     return greq(`${GAPI}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, parents, appProperties, mimeType: FOLDER }) });
 }
-const byProp = (k, v) => gList(`appProperties has { key='${k}' and value='${q(v)}' } and trashed = false`, 200);
 const mimeOf = p => /\.png$/i.test(p) ? 'image/png' : /\.webp$/i.test(p) ? 'image/webp' : 'image/jpeg';
 
 export const canSaveToDrive = () => mode === 'google';
@@ -491,15 +488,6 @@ export async function moveDriveFolder(folderId, newParent) {
         { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
 }
 
-export async function listDriveProjects() {
-    const q2 = encodeURIComponent(`appProperties has { key='mjv360' and value='json' } and trashed = false`);
-    const r = await greq(`${GAPI}?q=${q2}&pageSize=200&orderBy=modifiedTime desc&fields=${encodeURIComponent('files(id,modifiedTime,appProperties,lastModifyingUser(displayName))')}`);
-    return (r.files || []).map(f => ({ id: f.id, modifiedTime: f.modifiedTime, name: f.appProperties?.proyecto || 'Proyecto',
-        scenes: +f.appProperties?.escenas || 0, by: f.lastModifyingUser?.displayName || '' }));
-}
-export async function driveProjectInfo(id) {
-    return greq(`${GAPI}/${encodeURIComponent(id)}?fields=id,modifiedTime,appProperties,lastModifyingUser(displayName)`);
-}
 export async function openFromDrive(jsonId, onProgress = () => {}) {
     onProgress('Bajando el proyecto de Drive…');
     const data = await greq(`${GAPI}/${encodeURIComponent(jsonId)}?alt=media`);

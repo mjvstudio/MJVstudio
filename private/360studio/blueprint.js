@@ -42,7 +42,6 @@ let isDrawingArea = false;
 let editMode = false;      // true = handles visibles para editar
 let drawStartUV = null;
 let drawRectEl = null;
-let snapActive = false;
 
 // Estilo global de áreas (compartido por todas)
 const DEFAULT_AREA_STYLE = {
